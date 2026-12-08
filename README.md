@@ -102,7 +102,9 @@ discovery, health endpoints, search filters and cursor walks, error and retry
 behavior, and the trust rule that a listing must be verified directly with the
 nest. The normative OpenAPI document is
 [`spec/openapi/flock.v1.yaml`](spec/openapi/flock.v1.yaml); generated or
-hand-written client types should come from the pinned snapshot.
+hand-written client types should come from the pinned snapshot. The
+flock/nest/client version matrix is in
+[`docs/compatibility.md`](docs/compatibility.md).
 
 Insert development demo listings with `make seed` after migrating.
 

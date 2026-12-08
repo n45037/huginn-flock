@@ -55,7 +55,7 @@ Read first: `AGENTS.md`, `docs/PLAN.md`, `docs/PROGRESS.md`,
   Add the package to `make test-integration` and document the target in the
   README. The test must skip when `TEST_DATABASE_URL` is unset.
 
-- [ ] **Task 4 — Compatibility matrix with nest versions.**
+- [x] **Task 4 — Compatibility matrix with nest versions.**
   Add `docs/compatibility.md` for the flock. Record the vendored protocol
   snapshot (`1.0.0-rc.1`), flock REST API v1, and the nest well-known fields
   the flock validates (`spec_version`, non-empty `api.versions` and
