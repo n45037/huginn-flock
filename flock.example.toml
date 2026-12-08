@@ -9,6 +9,7 @@ name = "Huginn Flock"
 database_url = "postgres://flock:flock@localhost:5432/flock?sslmode=disable"
 
 db_connect_timeout = "30s"
+db_max_conns = 10
 shutdown_timeout = "10s"
 read_timeout = "10s"
 write_timeout = "10s"

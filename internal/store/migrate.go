@@ -1,0 +1,107 @@
+package store
+
+import (
+	"context"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"path"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// migrationLockKey is an application-wide advisory lock that serializes
+// migrations across flock replicas.
+const migrationLockKey int64 = 0x48474E464C4F434B // "HGNFLOCK"
+
+// Migrate applies every .sql file in fsys that has not been recorded in
+// schema_migrations. Files are applied in lexical order, each in its own
+// transaction, while holding a PostgreSQL advisory lock. Running it again is a
+// no-op for already-applied versions.
+func Migrate(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS, logger *slog.Logger) (int, error) {
+	conn, err := pool.Acquire(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("acquire migration connection: %w", err)
+	}
+	defer conn.Release()
+
+	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock($1)", migrationLockKey); err != nil {
+		return 0, fmt.Errorf("acquire migration lock: %w", err)
+	}
+	defer func() {
+		unlockCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if _, err := conn.Exec(unlockCtx, "SELECT pg_advisory_unlock($1)", migrationLockKey); err != nil && logger != nil {
+			logger.Warn("release migration lock failed", "error", err)
+		}
+	}()
+
+	if _, err := conn.Exec(ctx, `
+		CREATE TABLE IF NOT EXISTS schema_migrations (
+			version    TEXT PRIMARY KEY,
+			applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+		)
+	`); err != nil {
+		return 0, fmt.Errorf("create schema_migrations: %w", err)
+	}
+
+	files, err := fs.Glob(fsys, "*.sql")
+	if err != nil {
+		return 0, fmt.Errorf("list migrations: %w", err)
+	}
+	sort.Strings(files)
+
+	applied := 0
+	for _, name := range files {
+		version := strings.TrimSuffix(path.Base(name), ".sql")
+
+		var exists bool
+		if err := conn.QueryRow(ctx,
+			"SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = $1)",
+			version,
+		).Scan(&exists); err != nil {
+			return applied, fmt.Errorf("check migration %s: %w", version, err)
+		}
+		if exists {
+			if logger != nil {
+				logger.Debug("migration already applied", "version", version)
+			}
+			continue
+		}
+
+		body, err := fs.ReadFile(fsys, name)
+		if err != nil {
+			return applied, fmt.Errorf("read migration %s: %w", version, err)
+		}
+
+		tx, err := conn.Begin(ctx)
+		if err != nil {
+			return applied, fmt.Errorf("begin migration %s: %w", version, err)
+		}
+
+		if _, err := tx.Exec(ctx, string(body)); err != nil {
+			_ = tx.Rollback(ctx)
+			return applied, fmt.Errorf("apply migration %s: %w", version, err)
+		}
+		if _, err := tx.Exec(ctx,
+			"INSERT INTO schema_migrations (version) VALUES ($1)",
+			version,
+		); err != nil {
+			_ = tx.Rollback(ctx)
+			return applied, fmt.Errorf("record migration %s: %w", version, err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return applied, fmt.Errorf("commit migration %s: %w", version, err)
+		}
+
+		applied++
+		if logger != nil {
+			logger.Info("migration applied", "version", version)
+		}
+	}
+
+	return applied, nil
+}

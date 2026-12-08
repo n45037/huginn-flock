@@ -7,7 +7,7 @@ Read first: `AGENTS.md`, `docs/PLAN.md`, this file.
 
 ## Tasks (5 max)
 
-- [ ] **Task 1 — Go module and Fiber app.** Initialize the module, create `cmd/flock`, load TOML + env config, set up `log/slog`, add request IDs, recover middleware, and graceful shutdown. Bind to a configurable host/port.
+- [x] **Task 1 — Go module and Fiber app.** Initialize the module, create `cmd/flock`, load TOML + env config, set up `log/slog`, add request IDs, recover middleware, and graceful shutdown. Bind to a configurable host/port.
 - [ ] **Task 2 — PostgreSQL and migrations.** Add a pgx v5 pool, connection retry with timeout, embedded forward-only migrations, a store interface, and the initial schema for `nests`, `nest_tags`, and `registration_challenges`. Add a `migrate` command or Make target.
 - [ ] **Task 3 — Meta endpoints.** Implement `/.well-known/huginn-flock.json`, `/healthz`, and `/readyz`. Readiness must fail when PostgreSQL is unreachable. Include the flock name, API version, and feature flags in the well-known document.
 - [ ] **Task 4 — Packaging.** Add a multi-stage `Dockerfile`, `compose.yaml` with PostgreSQL 18 Alpine and a persistent volume, `.env.example`, and a short deployment note covering backups, migrations, and TLS.

@@ -39,6 +39,7 @@ type Config struct {
 	Name             string   `toml:"name"`
 	DatabaseURL      string   `toml:"database_url"`
 	DBConnectTimeout Duration `toml:"db_connect_timeout"`
+	DBMaxConns       int      `toml:"db_max_conns"`
 	ShutdownTimeout  Duration `toml:"shutdown_timeout"`
 	ReadTimeout      Duration `toml:"read_timeout"`
 	WriteTimeout     Duration `toml:"write_timeout"`
@@ -56,6 +57,7 @@ func Defaults() Config {
 		Port:             8081,
 		Name:             "Huginn Flock",
 		DBConnectTimeout: Duration(30 * time.Second),
+		DBMaxConns:       10,
 		ShutdownTimeout:  Duration(10 * time.Second),
 		ReadTimeout:      Duration(10 * time.Second),
 		WriteTimeout:     Duration(10 * time.Second),
@@ -124,6 +126,7 @@ func applyEnv(cfg *Config) error {
 	setString("FLOCK_NAME", &cfg.Name)
 	setString("FLOCK_DATABASE_URL", &cfg.DatabaseURL)
 	setDuration("FLOCK_DB_CONNECT_TIMEOUT", &cfg.DBConnectTimeout)
+	setInt("FLOCK_DB_MAX_CONNS", &cfg.DBMaxConns)
 	setDuration("FLOCK_SHUTDOWN_TIMEOUT", &cfg.ShutdownTimeout)
 	setDuration("FLOCK_READ_TIMEOUT", &cfg.ReadTimeout)
 	setDuration("FLOCK_WRITE_TIMEOUT", &cfg.WriteTimeout)
@@ -152,6 +155,9 @@ func (c Config) Validate() error {
 	}
 	if c.DBConnectTimeout <= 0 {
 		errs = append(errs, errors.New("db_connect_timeout must be positive"))
+	}
+	if c.DBMaxConns < 1 {
+		errs = append(errs, errors.New("db_max_conns must be at least 1"))
 	}
 	if c.ShutdownTimeout <= 0 {
 		errs = append(errs, errors.New("shutdown_timeout must be positive"))

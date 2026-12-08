@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"log/slog"
 	"net"
 	"os"
 	"os/signal"
@@ -15,7 +16,12 @@ import (
 	"github.com/huginn/huginn-flock/internal/config"
 	flockhttp "github.com/huginn/huginn-flock/internal/http"
 	"github.com/huginn/huginn-flock/internal/logging"
+	"github.com/huginn/huginn-flock/internal/store"
+	"github.com/huginn/huginn-flock/migrations"
 )
+
+// version is set at build time with -ldflags "-X main.version=...".
+var version = "dev"
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -38,16 +44,15 @@ func run(args []string) int {
 		}
 	}
 
-	switch command {
-	case "serve":
-		return serve()
-	default:
-		fmt.Fprintf(os.Stderr, "flock: unknown command %q (supported: serve)\n", command)
+	if command == "version" {
+		fmt.Fprintln(os.Stdout, version)
+		return 0
+	}
+	if command != "serve" && command != "migrate" {
+		fmt.Fprintf(os.Stderr, "flock: unknown command %q (supported: serve, migrate, version)\n", command)
 		return 2
 	}
-}
 
-func serve() int {
 	cfg, err := config.Load(os.Getenv("FLOCK_CONFIG"))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "flock: %v\n", err)
@@ -61,21 +66,31 @@ func serve() int {
 	}
 	logger := logging.New(level, cfg.LogFormat)
 
+	if command == "migrate" {
+		return migrate(cfg, logger)
+	}
+	return serve(cfg, logger)
+}
+
+func serve(cfg config.Config, logger *slog.Logger) int {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	db, err := store.Open(ctx, cfg.DatabaseURL, cfg.DBMaxConns, cfg.DBConnectTimeout.Std(), logger)
+	if err != nil {
+		logger.Error("database unavailable", "error", err)
+		return 1
+	}
+	defer db.Close()
+
 	app := flockhttp.New(flockhttp.Options{
 		Name:         cfg.Name,
 		Logger:       logger,
+		Store:        db,
 		ReadTimeout:  cfg.ReadTimeout.Std(),
 		WriteTimeout: cfg.WriteTimeout.Std(),
 		IdleTimeout:  cfg.IdleTimeout.Std(),
 	})
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
-	go func() {
-		<-ctx.Done()
-		logger.Info("shutdown requested")
-	}()
 
 	ln, err := net.Listen("tcp", cfg.Address())
 	if err != nil {
@@ -83,10 +98,16 @@ func serve() int {
 		return 1
 	}
 
+	go func() {
+		<-ctx.Done()
+		logger.Info("shutdown requested")
+	}()
+
 	logger.Info("flock starting",
 		"addr", ln.Addr().String(),
 		"env", cfg.Env,
 		"api_version", flockhttp.APIVersion,
+		"version", version,
 	)
 
 	err = app.Listener(ln, fiber.ListenConfig{
@@ -100,5 +121,26 @@ func serve() int {
 	}
 
 	logger.Info("flock stopped")
+	return 0
+}
+
+func migrate(cfg config.Config, logger *slog.Logger) int {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	db, err := store.Open(ctx, cfg.DatabaseURL, cfg.DBMaxConns, cfg.DBConnectTimeout.Std(), logger)
+	if err != nil {
+		logger.Error("database unavailable", "error", err)
+		return 1
+	}
+	defer db.Close()
+
+	applied, err := store.Migrate(ctx, db.Pool(), migrations.FS, logger)
+	if err != nil {
+		logger.Error("migration failed", "error", err)
+		return 1
+	}
+
+	logger.Info("migrations complete", "applied", applied)
 	return 0
 }
