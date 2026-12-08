@@ -81,6 +81,7 @@ type Nest struct {
 	LastSeenAt          time.Time
 	CreatedAt           time.Time
 	UpdatedAt           time.Time
+	NextCheckAt         time.Time
 	ConsecutiveFailures int
 	LastError           *string
 }
@@ -318,7 +319,7 @@ const selectNest = `
 	       api_versions, api_base_url, gateway_versions, gateway_url,
 	       features, limits, software, status,
 	       COALESCE(verified_at, created_at), COALESCE(last_seen_at, created_at),
-	       created_at, updated_at, consecutive_failures, last_error
+	       created_at, updated_at, next_check_at, consecutive_failures, last_error
 	FROM nests`
 
 type rowScanner interface {
@@ -348,6 +349,7 @@ func scanNest(row rowScanner) (*Nest, error) {
 		&nest.LastSeenAt,
 		&nest.CreatedAt,
 		&nest.UpdatedAt,
+		&nest.NextCheckAt,
 		&nest.ConsecutiveFailures,
 		&nest.LastError,
 	)
