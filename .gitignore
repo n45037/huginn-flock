@@ -6,6 +6,7 @@
 /flock.toml
 .env
 .env.*
+!.env.example
 
 # Test and tooling artifacts
 *.test

@@ -1,0 +1,11 @@
+.git
+.gitignore
+.env
+.env.*
+/bin
+/flock
+/flock.toml
+*.test
+coverage.out
+docs
+plans

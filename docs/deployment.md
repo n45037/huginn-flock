@@ -1,0 +1,93 @@
+# Deployment — Huginn Flock
+
+The flock is a single Go binary plus PostgreSQL 18. It stores only public nest
+metadata. TLS is terminated by a reverse proxy; the binary serves plain HTTP on
+a private interface.
+
+## Local compose
+
+```bash
+cp .env.example .env
+docker compose up -d --build
+curl -fsS localhost:8081/healthz
+curl -fsS localhost:8081/readyz
+curl -fsS localhost:8081/.well-known/huginn-flock.json
+```
+
+Compose starts PostgreSQL, runs the one-shot `migrate` service, then starts
+`flock`. The `flock` service is healthy only when `/readyz` can reach
+PostgreSQL. Data lives in the `flock-pgdata` volume. The default credentials in
+`.env.example` are development-only.
+
+Without Docker:
+
+```bash
+export FLOCK_DATABASE_URL='postgres://flock:flock-dev-only@localhost:5432/flock?sslmode=disable'
+go run ./cmd/flock migrate
+go run ./cmd/flock serve
+```
+
+## Migrations
+
+- Migrations are embedded, forward-only SQL files in `migrations/`.
+- Run `flock migrate` (or `make migrate`) before starting a new binary. The
+  server never migrates automatically.
+- The migrator takes a PostgreSQL advisory lock, so concurrent deploys are
+  safe: one replica applies, the rest no-op.
+- Never edit an applied migration; add a new file. Restoring a backup is the
+  rollback path.
+- Back up before any destructive migration:
+
+```bash
+pg_dump --format=custom --file=flock-$(date +%Y%m%d-%H%M%S).dump "$FLOCK_DATABASE_URL"
+```
+
+Restore into an empty database:
+
+```bash
+createdb -h localhost -U flock flock_restored
+pg_restore --dbname=postgres://flock:...@localhost:5432/flock_restored flock-YYYYmmdd-HHMMSS.dump
+```
+
+Keep dumps outside the repository and encrypt them at rest.
+
+## TLS
+
+Terminate TLS at a reverse proxy and forward to the flock's loopback or private
+address. Example Caddy site block:
+
+```caddyfile
+flock.example.com {
+    encode zstd gzip
+    reverse_proxy 127.0.0.1:8081
+}
+```
+
+Requirements:
+
+- HTTPS only for the public listener; redirect plain HTTP to HTTPS at the proxy.
+- Set request and response size limits at the proxy as well as in the app.
+- Do not expose PostgreSQL or the admin surface beyond private networking.
+- The flock does not need client certificates for public discovery routes.
+- Later chunks add SSRF-safe outbound checks; those must never be routed
+  through a proxy that can reach private ranges.
+
+## Operations
+
+- Health: `/healthz` is liveness and does not touch PostgreSQL; `/readyz`
+  checks the pool and returns `503` when the database is unreachable.
+- Logs: JSON in production via `FLOCK_LOG_FORMAT=json`; request logs contain
+  method, path, status, duration, IP, and request ID, never tokens or bodies.
+- Shutdown: SIGTERM drains connections for up to `shutdown_timeout`.
+- Backups: nightly `pg_dump` plus volume snapshots; test restores regularly.
+- Configuration: TOML via `FLOCK_CONFIG`, overridden by `FLOCK_*` environment
+  variables. The database URL belongs in the environment or a secret manager.
+
+## Production checklist
+
+- [ ] Generate a unique PostgreSQL password and store it in a secret manager.
+- [ ] Set `FLOCK_ENV=production` and `FLOCK_LOG_FORMAT=json`.
+- [ ] Run `flock migrate` as a deploy step and confirm exit status 0.
+- [ ] Verify `pg_dump`/restore and the backup retention policy.
+- [ ] Terminate TLS at the proxy and restrict PostgreSQL to private networks.
+- [ ] Confirm no `.env`, `flock.toml`, dumps, or tokens are committed.
