@@ -28,6 +28,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 
@@ -36,6 +37,7 @@ import (
 	"github.com/huginn/huginn-flock/internal/health"
 	flockhttp "github.com/huginn/huginn-flock/internal/http"
 	"github.com/huginn/huginn-flock/internal/logging"
+	"github.com/huginn/huginn-flock/internal/ratelimit"
 	"github.com/huginn/huginn-flock/internal/registry"
 	"github.com/huginn/huginn-flock/internal/search"
 	"github.com/huginn/huginn-flock/internal/store"
@@ -127,6 +129,13 @@ func serve(cfg config.Config, logger *slog.Logger) int {
 		Workers:          cfg.HealthCheckWorkers,
 	})
 	searchService := search.New(search.Options{Store: db})
+	rateLimits := flockhttp.RateLimits{
+		Search:           ratelimit.New(cfg.RateLimitSearchPerMinute, time.Minute),
+		Registration:     ratelimit.New(cfg.RateLimitRegistrationPerMin, time.Minute),
+		Reports:          ratelimit.New(cfg.RateLimitReportsPerHour, time.Hour),
+		ReportPerListing: ratelimit.New(cfg.RateLimitReportPerListing, time.Hour),
+		Admin:            ratelimit.New(cfg.RateLimitAdminPerMinute, time.Minute),
+	}
 	reportSalt := cfg.ReportHashSalt
 	if reportSalt == "" {
 		rawSalt := make([]byte, 32)
@@ -176,6 +185,7 @@ func serve(cfg config.Config, logger *slog.Logger) int {
 		Registry:            registryService,
 		Search:              searchService,
 		Admin:               adminService,
+		RateLimits:          rateLimits,
 		HealthCheckInterval: cfg.HealthCheckInterval.Std(),
 		ReadTimeout:         cfg.ReadTimeout.Std(),
 		WriteTimeout:        cfg.WriteTimeout.Std(),

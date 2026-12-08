@@ -30,6 +30,7 @@ import (
 
 	"github.com/huginn/huginn-flock/internal/admin"
 	"github.com/huginn/huginn-flock/internal/protocol"
+	"github.com/huginn/huginn-flock/internal/ratelimit"
 	"github.com/huginn/huginn-flock/internal/registry"
 	"github.com/huginn/huginn-flock/internal/search"
 	"github.com/huginn/huginn-flock/internal/store"
@@ -73,6 +74,16 @@ type Pinger interface {
 	Ping(ctx context.Context) error
 }
 
+// RateLimits groups the per-source limiters applied by the HTTP layer. A nil
+// limiter disables that group, which is useful in tests.
+type RateLimits struct {
+	Search           *ratelimit.Limiter
+	Registration     *ratelimit.Limiter
+	Reports          *ratelimit.Limiter
+	ReportPerListing *ratelimit.Limiter
+	Admin            *ratelimit.Limiter
+}
+
 // Options configures the HTTP server.
 type Options struct {
 	Name                string
@@ -84,6 +95,7 @@ type Options struct {
 	Registry            Registry
 	Search              Search
 	Admin               Admin
+	RateLimits          RateLimits
 	HealthCheckInterval time.Duration
 	ReadTimeout         time.Duration
 	WriteTimeout        time.Duration
@@ -101,6 +113,7 @@ type server struct {
 	registry            Registry
 	search              Search
 	admin               Admin
+	rateLimits          RateLimits
 	healthCheckInterval time.Duration
 	readyTimeout        time.Duration
 }
@@ -138,6 +151,7 @@ func New(opts Options) *fiber.App {
 		registry:            opts.Registry,
 		search:              opts.Search,
 		admin:               opts.Admin,
+		rateLimits:          opts.RateLimits,
 		healthCheckInterval: healthCheckInterval,
 		readyTimeout:        readyTimeout,
 	}
@@ -169,18 +183,26 @@ func New(opts Options) *fiber.App {
 	app.Get("/readyz", s.readyz)
 	app.Get("/.well-known/huginn-flock.json", s.wellKnown)
 
-	app.Post("/api/v1/challenges", s.createChallenge)
-	app.Post("/api/v1/nests", s.registerNest)
-	app.Get("/api/v1/nests", s.listNests)
-	app.Get("/api/v1/nests/:nest_id", s.getNest)
-	app.Post("/api/v1/nests/:nest_id/reports", s.createReport)
-	app.Put("/api/v1/nests/:nest_id", s.updateNest)
-	app.Delete("/api/v1/nests/:nest_id", s.deleteNest)
+	app.Post("/api/v1/challenges",
+		s.limitWith(s.rateLimits.Registration, sourceKey("registration")), s.createChallenge)
+	app.Post("/api/v1/nests",
+		s.limitWith(s.rateLimits.Registration, sourceKey("registration")), s.registerNest)
+	app.Get("/api/v1/nests",
+		s.limitWith(s.rateLimits.Search, sourceKey("search")), s.listNests)
+	app.Get("/api/v1/nests/:nest_id",
+		s.limitWith(s.rateLimits.Search, sourceKey("search")), s.getNest)
+	app.Post("/api/v1/nests/:nest_id/reports",
+		s.limitWith(s.rateLimits.Reports, sourceKey("reports")),
+		s.limitWith(s.rateLimits.ReportPerListing, reportListingKey), s.createReport)
+	app.Put("/api/v1/nests/:nest_id",
+		s.limitWith(s.rateLimits.Registration, sourceKey("registration")), s.updateNest)
+	app.Delete("/api/v1/nests/:nest_id",
+		s.limitWith(s.rateLimits.Registration, sourceKey("registration")), s.deleteNest)
 
-	app.Get("/api/v1/admin/nests", s.adminAuth(admin.PermissionRead), s.adminListNests)
-	app.Patch("/api/v1/admin/nests/:nest_id", s.adminAuth(admin.PermissionAdmin), s.adminModerateNest)
-	app.Get("/api/v1/admin/reports", s.adminAuth(admin.PermissionRead), s.adminListReports)
-	app.Patch("/api/v1/admin/reports/:report_id", s.adminAuth(admin.PermissionAdmin), s.adminUpdateReport)
+	app.Get("/api/v1/admin/nests", s.adminLimit(), s.adminAuth(admin.PermissionRead), s.adminListNests)
+	app.Patch("/api/v1/admin/nests/:nest_id", s.adminLimit(), s.adminAuth(admin.PermissionAdmin), s.adminModerateNest)
+	app.Get("/api/v1/admin/reports", s.adminLimit(), s.adminAuth(admin.PermissionRead), s.adminListReports)
+	app.Patch("/api/v1/admin/reports/:report_id", s.adminLimit(), s.adminAuth(admin.PermissionAdmin), s.adminUpdateReport)
 
 	return app
 }

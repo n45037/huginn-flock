@@ -61,7 +61,7 @@ Read first: `AGENTS.md`, `docs/PLAN.md`, `docs/PROGRESS.md`,
   relist scheduling, report status transitions, cursor binding, and error
   mapping.
 
-- [ ] **Task 4 — Per-source rate limits and abuse controls.**
+- [x] **Task 4 — Per-source rate limits and abuse controls.**
   Add a concurrency-safe, in-memory fixed-window limiter with injectable clock
   and bounded bookkeeping. Apply limits per source to registration
   (challenge/register/update/delete), search and detail, admin authentication,
