@@ -22,7 +22,7 @@ inside `spec/`, this file.
   `{error:{code,message,details,request_id}}` envelope plus
   `Huginn-Spec-Version` on responses.
 
-- [ ] **Task 2 — Canonical URL and SSRF-safe verification client.** Add
+- [x] **Task 2 — Canonical URL and SSRF-safe verification client.** Add
   `internal/nesturl` with the canonical URL rules from `docs/flock.md` section
   3: absolute HTTPS (loopback HTTP only when explicitly enabled), lowercase
   scheme/host, no default port, no userinfo/query/fragment/dot segments/trailing
