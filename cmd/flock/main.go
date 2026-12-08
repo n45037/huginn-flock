@@ -30,6 +30,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/huginn/huginn-flock/internal/config"
+	"github.com/huginn/huginn-flock/internal/health"
 	flockhttp "github.com/huginn/huginn-flock/internal/http"
 	"github.com/huginn/huginn-flock/internal/logging"
 	"github.com/huginn/huginn-flock/internal/registry"
@@ -113,6 +114,19 @@ func serve(cfg config.Config, logger *slog.Logger) int {
 		Verifier:          verifier,
 		AllowLoopbackHTTP: cfg.AllowLoopbackHTTP,
 	})
+	healthChecker := health.New(health.Options{
+		Store:            db,
+		Verifier:         verifier,
+		Logger:           logger,
+		Interval:         cfg.HealthCheckInterval.Std(),
+		FailureThreshold: cfg.HealthFailureThreshold,
+		Workers:          cfg.HealthCheckWorkers,
+	})
+	healthDone := make(chan struct{})
+	go func() {
+		defer close(healthDone)
+		healthChecker.Run(ctx)
+	}()
 
 	app := flockhttp.New(flockhttp.Options{
 		Name:                cfg.Name,
@@ -151,6 +165,8 @@ func serve(cfg config.Config, logger *slog.Logger) int {
 		ShutdownTimeout:       cfg.ShutdownTimeout.Std(),
 		DisableStartupMessage: true,
 	})
+	stop()
+	<-healthDone
 	if err != nil && !errors.Is(err, context.Canceled) {
 		logger.Error("server stopped with error", "error", err)
 		return 1

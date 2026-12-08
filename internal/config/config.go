@@ -51,43 +51,47 @@ func (d Duration) Std() time.Duration {
 
 // Config is the complete flock configuration.
 type Config struct {
-	Env                 string   `toml:"env"`
-	Host                string   `toml:"host"`
-	Port                int      `toml:"port"`
-	Name                string   `toml:"name"`
-	Description         string   `toml:"description"`
-	PublicURL           string   `toml:"public_url"`
-	DatabaseURL         string   `toml:"database_url"`
-	DBConnectTimeout    Duration `toml:"db_connect_timeout"`
-	DBMaxConns          int      `toml:"db_max_conns"`
-	ShutdownTimeout     Duration `toml:"shutdown_timeout"`
-	ReadTimeout         Duration `toml:"read_timeout"`
-	WriteTimeout        Duration `toml:"write_timeout"`
-	IdleTimeout         Duration `toml:"idle_timeout"`
-	HealthCheckInterval Duration `toml:"health_check_interval"`
-	AllowLoopbackHTTP   bool     `toml:"allow_loopback_http"`
-	LogLevel            string   `toml:"log_level"`
-	LogFormat           string   `toml:"log_format"`
+	Env                    string   `toml:"env"`
+	Host                   string   `toml:"host"`
+	Port                   int      `toml:"port"`
+	Name                   string   `toml:"name"`
+	Description            string   `toml:"description"`
+	PublicURL              string   `toml:"public_url"`
+	DatabaseURL            string   `toml:"database_url"`
+	DBConnectTimeout       Duration `toml:"db_connect_timeout"`
+	DBMaxConns             int      `toml:"db_max_conns"`
+	ShutdownTimeout        Duration `toml:"shutdown_timeout"`
+	ReadTimeout            Duration `toml:"read_timeout"`
+	WriteTimeout           Duration `toml:"write_timeout"`
+	IdleTimeout            Duration `toml:"idle_timeout"`
+	HealthCheckInterval    Duration `toml:"health_check_interval"`
+	HealthCheckWorkers     int      `toml:"health_check_workers"`
+	HealthFailureThreshold int      `toml:"health_failure_threshold"`
+	AllowLoopbackHTTP      bool     `toml:"allow_loopback_http"`
+	LogLevel               string   `toml:"log_level"`
+	LogFormat              string   `toml:"log_format"`
 }
 
 // Defaults returns the baseline configuration used before TOML and environment
 // values are applied.
 func Defaults() Config {
 	return Config{
-		Env:                 "development",
-		Host:                "0.0.0.0",
-		Port:                8081,
-		Name:                "Huginn Flock",
-		PublicURL:           "http://localhost:8081",
-		DBConnectTimeout:    Duration(30 * time.Second),
-		DBMaxConns:          10,
-		ShutdownTimeout:     Duration(10 * time.Second),
-		ReadTimeout:         Duration(10 * time.Second),
-		WriteTimeout:        Duration(10 * time.Second),
-		IdleTimeout:         Duration(60 * time.Second),
-		HealthCheckInterval: Duration(5 * time.Minute),
-		LogLevel:            "info",
-		LogFormat:           "text",
+		Env:                    "development",
+		Host:                   "0.0.0.0",
+		Port:                   8081,
+		Name:                   "Huginn Flock",
+		PublicURL:              "http://localhost:8081",
+		DBConnectTimeout:       Duration(30 * time.Second),
+		DBMaxConns:             10,
+		ShutdownTimeout:        Duration(10 * time.Second),
+		ReadTimeout:            Duration(10 * time.Second),
+		WriteTimeout:           Duration(10 * time.Second),
+		IdleTimeout:            Duration(60 * time.Second),
+		HealthCheckInterval:    Duration(5 * time.Minute),
+		HealthCheckWorkers:     4,
+		HealthFailureThreshold: 3,
+		LogLevel:               "info",
+		LogFormat:              "text",
 	}
 }
 
@@ -170,6 +174,8 @@ func applyEnv(cfg *Config) error {
 	setDuration("FLOCK_WRITE_TIMEOUT", &cfg.WriteTimeout)
 	setDuration("FLOCK_IDLE_TIMEOUT", &cfg.IdleTimeout)
 	setDuration("FLOCK_HEALTH_CHECK_INTERVAL", &cfg.HealthCheckInterval)
+	setInt("FLOCK_HEALTH_CHECK_WORKERS", &cfg.HealthCheckWorkers)
+	setInt("FLOCK_HEALTH_FAILURE_THRESHOLD", &cfg.HealthFailureThreshold)
 	setBool("FLOCK_ALLOW_LOOPBACK_HTTP", &cfg.AllowLoopbackHTTP)
 	setString("FLOCK_LOG_LEVEL", &cfg.LogLevel)
 	setString("FLOCK_LOG_FORMAT", &cfg.LogFormat)
@@ -201,6 +207,12 @@ func (c Config) Validate() error {
 	}
 	if c.HealthCheckInterval < Duration(time.Second) || c.HealthCheckInterval > Duration(24*time.Hour) {
 		errs = append(errs, errors.New("health_check_interval must be between 1s and 24h"))
+	}
+	if c.HealthCheckWorkers < 1 || c.HealthCheckWorkers > 64 {
+		errs = append(errs, errors.New("health_check_workers must be between 1 and 64"))
+	}
+	if c.HealthFailureThreshold < 1 || c.HealthFailureThreshold > 10 {
+		errs = append(errs, errors.New("health_failure_threshold must be between 1 and 10"))
 	}
 	if c.AllowLoopbackHTTP && c.Env == "production" {
 		errs = append(errs, errors.New("allow_loopback_http must not be enabled in production"))

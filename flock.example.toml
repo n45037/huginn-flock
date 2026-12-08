@@ -20,9 +20,12 @@ read_timeout = "10s"
 write_timeout = "10s"
 idle_timeout = "60s"
 
-# Advertised health-check period. The default failure threshold is three
-# consecutive failures before a listing becomes unreachable.
+# Health-check period and concurrency. The protocol default failure threshold
+# is three consecutive failures before a listing becomes unreachable; failures
+# back off exponentially after that. The threshold is configurable from 1 to 10.
 health_check_interval = "5m"
+health_check_workers = 4
+health_failure_threshold = 3
 
 # Development only: allow plain HTTP nest well-known fetches to loopback.
 # Never enable this in production.

@@ -60,6 +60,12 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.HealthCheckInterval.Std() != 5*time.Minute {
 		t.Errorf("health check interval = %s", cfg.HealthCheckInterval.Std())
 	}
+	if cfg.HealthCheckWorkers != 4 {
+		t.Errorf("health check workers = %d, want 4", cfg.HealthCheckWorkers)
+	}
+	if cfg.HealthFailureThreshold != 3 {
+		t.Errorf("health failure threshold = %d, want 3", cfg.HealthFailureThreshold)
+	}
 	if cfg.AllowLoopbackHTTP {
 		t.Error("allow_loopback_http must default to false")
 	}
@@ -145,6 +151,8 @@ func TestLoadPublicURLAndDescription(t *testing.T) {
 	t.Setenv("FLOCK_PUBLIC_URL", "https://flock.example.test")
 	t.Setenv("FLOCK_DESCRIPTION", "A public directory.")
 	t.Setenv("FLOCK_HEALTH_CHECK_INTERVAL", "45s")
+	t.Setenv("FLOCK_HEALTH_CHECK_WORKERS", "8")
+	t.Setenv("FLOCK_HEALTH_FAILURE_THRESHOLD", "5")
 	t.Setenv("FLOCK_ALLOW_LOOPBACK_HTTP", "true")
 
 	cfg, err := Load("")
@@ -159,6 +167,12 @@ func TestLoadPublicURLAndDescription(t *testing.T) {
 	}
 	if cfg.HealthCheckInterval.Std() != 45*time.Second {
 		t.Errorf("health check interval = %s", cfg.HealthCheckInterval.Std())
+	}
+	if cfg.HealthCheckWorkers != 8 {
+		t.Errorf("health check workers = %d", cfg.HealthCheckWorkers)
+	}
+	if cfg.HealthFailureThreshold != 5 {
+		t.Errorf("health failure threshold = %d", cfg.HealthFailureThreshold)
 	}
 	if !cfg.AllowLoopbackHTTP {
 		t.Error("allow_loopback_http = false, want true")
@@ -228,6 +242,26 @@ func TestValidate(t *testing.T) {
 			name:   "health check interval too short",
 			mutate: func(c *Config) { c.HealthCheckInterval = Duration(time.Millisecond) },
 			want:   "health_check_interval",
+		},
+		{
+			name:   "no health check workers",
+			mutate: func(c *Config) { c.HealthCheckWorkers = 0 },
+			want:   "health_check_workers",
+		},
+		{
+			name:   "too many health check workers",
+			mutate: func(c *Config) { c.HealthCheckWorkers = 65 },
+			want:   "health_check_workers",
+		},
+		{
+			name:   "zero health failure threshold",
+			mutate: func(c *Config) { c.HealthFailureThreshold = 0 },
+			want:   "health_failure_threshold",
+		},
+		{
+			name:   "health failure threshold too high",
+			mutate: func(c *Config) { c.HealthFailureThreshold = 11 },
+			want:   "health_failure_threshold",
 		},
 		{
 			name:   "description too long",

@@ -33,7 +33,7 @@ Read first: `AGENTS.md`, `docs/PLAN.md`, `docs/PROGRESS.md`,
   stores and verifiers to cover flaky, offline, recovered, and decommissioned
   nests.
 
-- [ ] **Task 3 — Configuration and lifecycle.** Add `health_check_workers`
+- [x] **Task 3 — Configuration and lifecycle.** Add `health_check_workers`
   (default 4) and `health_failure_threshold` (default 3, protocol default)
   configuration with validation, environment overrides, TOML and `.env.example`
   entries, and compose passthrough. Start and stop the checker with the server
