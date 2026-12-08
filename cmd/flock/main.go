@@ -29,6 +29,7 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 
+	"github.com/huginn/huginn-flock/internal/admin"
 	"github.com/huginn/huginn-flock/internal/config"
 	"github.com/huginn/huginn-flock/internal/health"
 	flockhttp "github.com/huginn/huginn-flock/internal/http"
@@ -124,6 +125,22 @@ func serve(cfg config.Config, logger *slog.Logger) int {
 		Workers:          cfg.HealthCheckWorkers,
 	})
 	searchService := search.New(search.Options{Store: db})
+	adminService := admin.New(admin.Options{Store: db})
+	adminTokens := make([]admin.TokenConfig, len(cfg.AdminTokens))
+	for i, token := range cfg.AdminTokens {
+		adminTokens[i] = admin.TokenConfig{
+			Token:        token.Token,
+			Label:        token.Label,
+			Capabilities: token.Capabilities,
+		}
+	}
+	if err := adminService.Provision(ctx, adminTokens); err != nil {
+		logger.Error("admin token provisioning failed", "error", err)
+		return 1
+	}
+	if len(adminTokens) == 0 {
+		logger.Warn("admin API disabled: no admin tokens configured")
+	}
 	healthDone := make(chan struct{})
 	go func() {
 		defer close(healthDone)

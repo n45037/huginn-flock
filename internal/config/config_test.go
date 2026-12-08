@@ -69,6 +69,78 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.AllowLoopbackHTTP {
 		t.Error("allow_loopback_http must default to false")
 	}
+	if len(cfg.AdminTokens) != 0 {
+		t.Errorf("admin tokens = %d, want none by default", len(cfg.AdminTokens))
+	}
+	if cfg.RateLimitSearchPerMinute != 120 || cfg.RateLimitRegistrationPerMin != 30 ||
+		cfg.RateLimitReportsPerHour != 20 || cfg.RateLimitReportPerListing != 3 ||
+		cfg.RateLimitAdminPerMinute != 60 {
+		t.Errorf("unexpected default rate limits: %+v", cfg)
+	}
+}
+
+func TestLoadAdminTokensFromFile(t *testing.T) {
+	path := writeConfig(t, `
+database_url = "postgres://flock/flock"
+report_hash_salt = "a-development-report-salt"
+rate_limit_search_per_minute = 60
+rate_limit_registration_per_minute = 10
+rate_limit_reports_per_hour = 5
+rate_limit_report_listing_per_hour = 2
+rate_limit_admin_per_minute = 30
+
+[[admin_tokens]]
+token = "full-operator-token-0123456789abcdef"
+label = "primary"
+capabilities = ["admin"]
+
+[[admin_tokens]]
+token = "read-only-token-0123456789abcdef"
+label = "dashboards"
+capabilities = ["read_only"]
+`)
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(cfg.AdminTokens) != 2 {
+		t.Fatalf("admin tokens = %d, want 2", len(cfg.AdminTokens))
+	}
+	if cfg.AdminTokens[0].Label != "primary" || cfg.AdminTokens[1].Label != "dashboards" {
+		t.Errorf("labels = %q, %q", cfg.AdminTokens[0].Label, cfg.AdminTokens[1].Label)
+	}
+	if cfg.RateLimitSearchPerMinute != 60 || cfg.RateLimitReportPerListing != 2 {
+		t.Errorf("rate limits = %+v", cfg)
+	}
+	if cfg.ReportHashSalt != "a-development-report-salt" {
+		t.Errorf("report salt = %q", cfg.ReportHashSalt)
+	}
+}
+
+func TestLoadAdminTokenEnvReplacesFileTokens(t *testing.T) {
+	path := writeConfig(t, `
+database_url = "postgres://flock/flock"
+
+[[admin_tokens]]
+token = "file-operator-token-0123456789abcdef"
+label = "file"
+`)
+	t.Setenv("FLOCK_ADMIN_TOKEN", "env-operator-token-0123456789abcdef")
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(cfg.AdminTokens) != 1 {
+		t.Fatalf("admin tokens = %d, want 1", len(cfg.AdminTokens))
+	}
+	if cfg.AdminTokens[0].Token != "env-operator-token-0123456789abcdef" {
+		t.Errorf("token = %q, want the environment token", cfg.AdminTokens[0].Token)
+	}
+	if cfg.AdminTokens[0].Label != "env" {
+		t.Errorf("label = %q, want env", cfg.AdminTokens[0].Label)
+	}
 }
 
 func TestLoadFileAndEnvOverride(t *testing.T) {
@@ -267,6 +339,70 @@ func TestValidate(t *testing.T) {
 			name:   "description too long",
 			mutate: func(c *Config) { c.Description = strings.Repeat("x", 2001) },
 			want:   "description",
+		},
+		{
+			name: "admin token too short",
+			mutate: func(c *Config) {
+				c.AdminTokens = []AdminToken{{Token: "short"}}
+			},
+			want: "admin_tokens[0].token",
+		},
+		{
+			name: "admin token contains whitespace",
+			mutate: func(c *Config) {
+				c.AdminTokens = []AdminToken{{Token: "operator token with space 0123456789"}}
+			},
+			want: "printable ASCII",
+		},
+		{
+			name: "unknown admin capability",
+			mutate: func(c *Config) {
+				c.AdminTokens = []AdminToken{{
+					Token:        "operator-token-0123456789abcdef",
+					Capabilities: []string{"superuser"},
+				}}
+			},
+			want: "unknown capability",
+		},
+		{
+			name: "only read-only tokens",
+			mutate: func(c *Config) {
+				c.AdminTokens = []AdminToken{{
+					Token:        "operator-token-0123456789abcdef",
+					Capabilities: []string{"read_only"},
+				}}
+			},
+			want: "at least one admin token",
+		},
+		{
+			name: "duplicate admin tokens",
+			mutate: func(c *Config) {
+				c.AdminTokens = []AdminToken{
+					{Token: "operator-token-0123456789abcdef"},
+					{Token: "operator-token-0123456789abcdef"},
+				}
+			},
+			want: "duplicates",
+		},
+		{
+			name:   "invalid search rate limit",
+			mutate: func(c *Config) { c.RateLimitSearchPerMinute = 0 },
+			want:   "rate_limit_search_per_minute",
+		},
+		{
+			name:   "invalid admin rate limit",
+			mutate: func(c *Config) { c.RateLimitAdminPerMinute = 0 },
+			want:   "rate_limit_admin_per_minute",
+		},
+		{
+			name:   "short report hash salt",
+			mutate: func(c *Config) { c.ReportHashSalt = "short" },
+			want:   "report_hash_salt",
+		},
+		{
+			name:   "production requires report hash salt",
+			mutate: func(c *Config) { c.Env = "production" },
+			want:   "report_hash_salt",
 		},
 	}
 

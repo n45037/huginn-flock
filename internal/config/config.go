@@ -49,49 +49,69 @@ func (d Duration) Std() time.Duration {
 	return time.Duration(d)
 }
 
+// AdminToken is one operator-provisioned admin bearer token. The token is
+// hashed before it reaches PostgreSQL; the plaintext stays in configuration.
+type AdminToken struct {
+	Token        string   `toml:"token"`
+	Label        string   `toml:"label"`
+	Capabilities []string `toml:"capabilities"`
+}
+
 // Config is the complete flock configuration.
 type Config struct {
-	Env                    string   `toml:"env"`
-	Host                   string   `toml:"host"`
-	Port                   int      `toml:"port"`
-	Name                   string   `toml:"name"`
-	Description            string   `toml:"description"`
-	PublicURL              string   `toml:"public_url"`
-	DatabaseURL            string   `toml:"database_url"`
-	DBConnectTimeout       Duration `toml:"db_connect_timeout"`
-	DBMaxConns             int      `toml:"db_max_conns"`
-	ShutdownTimeout        Duration `toml:"shutdown_timeout"`
-	ReadTimeout            Duration `toml:"read_timeout"`
-	WriteTimeout           Duration `toml:"write_timeout"`
-	IdleTimeout            Duration `toml:"idle_timeout"`
-	HealthCheckInterval    Duration `toml:"health_check_interval"`
-	HealthCheckWorkers     int      `toml:"health_check_workers"`
-	HealthFailureThreshold int      `toml:"health_failure_threshold"`
-	AllowLoopbackHTTP      bool     `toml:"allow_loopback_http"`
-	LogLevel               string   `toml:"log_level"`
-	LogFormat              string   `toml:"log_format"`
+	Env                         string       `toml:"env"`
+	Host                        string       `toml:"host"`
+	Port                        int          `toml:"port"`
+	Name                        string       `toml:"name"`
+	Description                 string       `toml:"description"`
+	PublicURL                   string       `toml:"public_url"`
+	DatabaseURL                 string       `toml:"database_url"`
+	DBConnectTimeout            Duration     `toml:"db_connect_timeout"`
+	DBMaxConns                  int          `toml:"db_max_conns"`
+	ShutdownTimeout             Duration     `toml:"shutdown_timeout"`
+	ReadTimeout                 Duration     `toml:"read_timeout"`
+	WriteTimeout                Duration     `toml:"write_timeout"`
+	IdleTimeout                 Duration     `toml:"idle_timeout"`
+	HealthCheckInterval         Duration     `toml:"health_check_interval"`
+	HealthCheckWorkers          int          `toml:"health_check_workers"`
+	HealthFailureThreshold      int          `toml:"health_failure_threshold"`
+	AllowLoopbackHTTP           bool         `toml:"allow_loopback_http"`
+	AdminTokens                 []AdminToken `toml:"admin_tokens"`
+	ReportHashSalt              string       `toml:"report_hash_salt"`
+	RateLimitSearchPerMinute    int          `toml:"rate_limit_search_per_minute"`
+	RateLimitRegistrationPerMin int          `toml:"rate_limit_registration_per_minute"`
+	RateLimitReportsPerHour     int          `toml:"rate_limit_reports_per_hour"`
+	RateLimitReportPerListing   int          `toml:"rate_limit_report_listing_per_hour"`
+	RateLimitAdminPerMinute     int          `toml:"rate_limit_admin_per_minute"`
+	LogLevel                    string       `toml:"log_level"`
+	LogFormat                   string       `toml:"log_format"`
 }
 
 // Defaults returns the baseline configuration used before TOML and environment
 // values are applied.
 func Defaults() Config {
 	return Config{
-		Env:                    "development",
-		Host:                   "0.0.0.0",
-		Port:                   8081,
-		Name:                   "Huginn Flock",
-		PublicURL:              "http://localhost:8081",
-		DBConnectTimeout:       Duration(30 * time.Second),
-		DBMaxConns:             10,
-		ShutdownTimeout:        Duration(10 * time.Second),
-		ReadTimeout:            Duration(10 * time.Second),
-		WriteTimeout:           Duration(10 * time.Second),
-		IdleTimeout:            Duration(60 * time.Second),
-		HealthCheckInterval:    Duration(5 * time.Minute),
-		HealthCheckWorkers:     4,
-		HealthFailureThreshold: 3,
-		LogLevel:               "info",
-		LogFormat:              "text",
+		Env:                         "development",
+		Host:                        "0.0.0.0",
+		Port:                        8081,
+		Name:                        "Huginn Flock",
+		PublicURL:                   "http://localhost:8081",
+		DBConnectTimeout:            Duration(30 * time.Second),
+		DBMaxConns:                  10,
+		ShutdownTimeout:             Duration(10 * time.Second),
+		ReadTimeout:                 Duration(10 * time.Second),
+		WriteTimeout:                Duration(10 * time.Second),
+		IdleTimeout:                 Duration(60 * time.Second),
+		HealthCheckInterval:         Duration(5 * time.Minute),
+		HealthCheckWorkers:          4,
+		HealthFailureThreshold:      3,
+		RateLimitSearchPerMinute:    120,
+		RateLimitRegistrationPerMin: 30,
+		RateLimitReportsPerHour:     20,
+		RateLimitReportPerListing:   3,
+		RateLimitAdminPerMinute:     60,
+		LogLevel:                    "info",
+		LogFormat:                   "text",
 	}
 }
 
@@ -177,8 +197,25 @@ func applyEnv(cfg *Config) error {
 	setInt("FLOCK_HEALTH_CHECK_WORKERS", &cfg.HealthCheckWorkers)
 	setInt("FLOCK_HEALTH_FAILURE_THRESHOLD", &cfg.HealthFailureThreshold)
 	setBool("FLOCK_ALLOW_LOOPBACK_HTTP", &cfg.AllowLoopbackHTTP)
+	setString("FLOCK_REPORT_HASH_SALT", &cfg.ReportHashSalt)
+	setInt("FLOCK_RATE_LIMIT_SEARCH_PER_MINUTE", &cfg.RateLimitSearchPerMinute)
+	setInt("FLOCK_RATE_LIMIT_REGISTRATION_PER_MINUTE", &cfg.RateLimitRegistrationPerMin)
+	setInt("FLOCK_RATE_LIMIT_REPORTS_PER_HOUR", &cfg.RateLimitReportsPerHour)
+	setInt("FLOCK_RATE_LIMIT_REPORT_LISTING_PER_HOUR", &cfg.RateLimitReportPerListing)
+	setInt("FLOCK_RATE_LIMIT_ADMIN_PER_MINUTE", &cfg.RateLimitAdminPerMinute)
 	setString("FLOCK_LOG_LEVEL", &cfg.LogLevel)
 	setString("FLOCK_LOG_FORMAT", &cfg.LogFormat)
+
+	// A single environment token replaces file-configured tokens. This keeps
+	// container provisioning simple while still allowing TOML arrays for
+	// multiple or read-only tokens.
+	if v, ok := os.LookupEnv("FLOCK_ADMIN_TOKEN"); ok {
+		cfg.AdminTokens = []AdminToken{{
+			Token:        v,
+			Label:        "env",
+			Capabilities: []string{"admin"},
+		}}
+	}
 
 	return errors.Join(errs...)
 }
@@ -217,6 +254,30 @@ func (c Config) Validate() error {
 	if c.AllowLoopbackHTTP && c.Env == "production" {
 		errs = append(errs, errors.New("allow_loopback_http must not be enabled in production"))
 	}
+	if err := validateAdminTokens(c.AdminTokens); err != nil {
+		errs = append(errs, err)
+	}
+	if c.ReportHashSalt != "" && (len(c.ReportHashSalt) < 16 || len(c.ReportHashSalt) > 512) {
+		errs = append(errs, errors.New("report_hash_salt must be between 16 and 512 characters"))
+	}
+	if c.Env == "production" && c.ReportHashSalt == "" {
+		errs = append(errs, errors.New("report_hash_salt must be set in production"))
+	}
+	rateLimits := []struct {
+		name  string
+		value int
+	}{
+		{"rate_limit_search_per_minute", c.RateLimitSearchPerMinute},
+		{"rate_limit_registration_per_minute", c.RateLimitRegistrationPerMin},
+		{"rate_limit_reports_per_hour", c.RateLimitReportsPerHour},
+		{"rate_limit_report_listing_per_hour", c.RateLimitReportPerListing},
+		{"rate_limit_admin_per_minute", c.RateLimitAdminPerMinute},
+	}
+	for _, limit := range rateLimits {
+		if limit.value < 1 || limit.value > 1_000_000 {
+			errs = append(errs, fmt.Errorf("%s must be between 1 and 1000000, got %d", limit.name, limit.value))
+		}
+	}
 	if strings.TrimSpace(c.DatabaseURL) == "" {
 		errs = append(errs, errors.New("database_url must be set (FLOCK_DATABASE_URL)"))
 	}
@@ -241,6 +302,58 @@ func (c Config) Validate() error {
 		errs = append(errs, fmt.Errorf("log_format must be text or json, got %q", c.LogFormat))
 	}
 
+	return errors.Join(errs...)
+}
+
+func validateAdminTokens(tokens []AdminToken) error {
+	var errs []error
+	if len(tokens) == 0 {
+		return nil
+	}
+
+	seen := make(map[string]bool, len(tokens))
+	hasFullAdmin := false
+	for i, token := range tokens {
+		name := fmt.Sprintf("admin_tokens[%d]", i)
+		if len(token.Token) < 32 || len(token.Token) > 512 {
+			errs = append(errs, fmt.Errorf("%s.token must be between 32 and 512 characters", name))
+		}
+		for j := 0; j < len(token.Token); j++ {
+			if token.Token[j] < 0x21 || token.Token[j] > 0x7e {
+				errs = append(errs, fmt.Errorf("%s.token must be printable ASCII without spaces", name))
+				break
+			}
+		}
+		if seen[token.Token] {
+			errs = append(errs, fmt.Errorf("%s.token duplicates another admin token", name))
+		}
+		seen[token.Token] = true
+		if len(token.Label) > 100 {
+			errs = append(errs, fmt.Errorf("%s.label must be at most 100 characters", name))
+		}
+
+		capabilities := token.Capabilities
+		if len(capabilities) == 0 {
+			capabilities = []string{"admin"}
+		}
+		seenCapabilities := make(map[string]bool, len(capabilities))
+		for _, capability := range capabilities {
+			switch capability {
+			case "admin":
+				hasFullAdmin = true
+			case "read_only":
+			default:
+				errs = append(errs, fmt.Errorf("%s.capabilities contains unknown capability %q", name, capability))
+			}
+			if seenCapabilities[capability] {
+				errs = append(errs, fmt.Errorf("%s.capabilities must be unique", name))
+			}
+			seenCapabilities[capability] = true
+		}
+	}
+	if !hasFullAdmin {
+		errs = append(errs, errors.New("at least one admin token must have the admin capability"))
+	}
 	return errors.Join(errs...)
 }
 
