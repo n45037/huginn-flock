@@ -212,10 +212,12 @@ type statusResponse struct {
 }
 
 func (s *server) healthz(c fiber.Ctx) error {
+	c.Set(fiber.HeaderCacheControl, "no-store")
 	return c.JSON(statusResponse{Status: "ok"})
 }
 
 func (s *server) readyz(c fiber.Ctx) error {
+	c.Set(fiber.HeaderCacheControl, "no-store")
 	if s.store == nil {
 		return NewAPIError(fiber.StatusServiceUnavailable, CodeUnavailable, "The flock is temporarily unavailable.")
 	}

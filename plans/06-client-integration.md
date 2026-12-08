@@ -18,7 +18,7 @@ Read first: `AGENTS.md`, `docs/PLAN.md`, `docs/PROGRESS.md`,
 
 ## Tasks (5 max)
 
-- [ ] **Task 1 — Publish the OpenAPI contract and client examples.**
+- [x] **Task 1 — Publish the OpenAPI contract and client examples.**
   Add `docs/client-api.md` as the client integration entry point. Link the
   normative documents under `spec/` (`openapi/flock.v1.yaml`,
   `docs/flock.md`, `docs/errors.md`, `docs/conventions.md`) instead of copying
@@ -31,7 +31,7 @@ Read first: `AGENTS.md`, `docs/PLAN.md`, `docs/PROGRESS.md`,
   directly with the nest. Update `README.md` to point at the guide and the
   vendored OpenAPI document.
 
-- [ ] **Task 2 — Verify the client-facing HTTP surface and CORS decision.**
+- [x] **Task 2 — Verify the client-facing HTTP surface and CORS decision.**
   Keep the public discovery surface native-client friendly and unauthenticated:
   `/.well-known/huginn-flock.json`, `GET /api/v1/nests`, and
   `GET /api/v1/nests/{nest_id}`. Add `Cache-Control: no-store` to `/healthz`

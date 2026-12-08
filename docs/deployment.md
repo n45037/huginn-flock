@@ -136,6 +136,20 @@ Requirements:
   disabled. Keep `FLOCK_ALLOW_LOOPBACK_HTTP=false` so the client cannot reach
   loopback or private addresses.
 
+## Client access
+
+- `/.well-known/huginn-flock.json`, `GET /api/v1/nests`, and
+  `GET /api/v1/nests/{nest_id}` are public, unauthenticated, and set no
+  cookies. The well-known document is cacheable for 300 seconds; listing
+  responses are not cached by the flock.
+- `/healthz` and `/readyz` are public and `no-store`. The native client should
+  use `/readyz` before treating a configured flock as usable.
+- CORS is not enabled. The reference client is native and does not send a
+  browser `Origin`; enabling a wildcard would add browser attack surface that
+  the protocol does not define. Browser-based tooling should use a same-origin
+  proxy. If a browser client becomes a requirement, allowlist explicit origins
+  at the reverse proxy or application layer instead of adding `*`.
+
 ## Operations
 
 - Health: `/healthz` is liveness and does not touch PostgreSQL; `/readyz`

@@ -26,6 +26,9 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
+
+	"github.com/huginn/huginn-flock/internal/search"
+	"github.com/huginn/huginn-flock/internal/store"
 )
 
 type pingerFunc func(context.Context) error
@@ -62,6 +65,15 @@ func TestHealthz(t *testing.T) {
 	}
 	if got := resp.Header.Get("X-Request-ID"); got == "" {
 		t.Error("X-Request-ID header is empty")
+	}
+	if got := resp.Header.Get("Cache-Control"); got != "no-store" {
+		t.Errorf("Cache-Control = %q, want no-store", got)
+	}
+	if got := resp.Header.Get("Set-Cookie"); got != "" {
+		t.Errorf("Set-Cookie = %q, want none", got)
+	}
+	if got := resp.Header.Get("Huginn-Spec-Version"); got != "1.0.0-rc.1" {
+		t.Errorf("Huginn-Spec-Version = %q", got)
 	}
 
 	var body struct {
@@ -125,6 +137,12 @@ func TestReadyz(t *testing.T) {
 
 			if resp.StatusCode != tt.wantStatus {
 				t.Fatalf("status = %d, want %d", resp.StatusCode, tt.wantStatus)
+			}
+			if got := resp.Header.Get("Cache-Control"); got != "no-store" {
+				t.Errorf("Cache-Control = %q, want no-store", got)
+			}
+			if got := resp.Header.Get("Set-Cookie"); got != "" {
+				t.Errorf("Set-Cookie = %q, want none", got)
 			}
 
 			if tt.wantStatus == fiber.StatusOK {
@@ -280,5 +298,55 @@ func TestNotFoundUsesSharedEnvelope(t *testing.T) {
 	}
 	if body.Error.RequestID == "" || body.Error.RequestID != resp.Header.Get("X-Request-ID") {
 		t.Errorf("request_id = %q, header = %q", body.Error.RequestID, resp.Header.Get("X-Request-ID"))
+	}
+}
+
+func TestPublicDiscoverySurface(t *testing.T) {
+	searcher := &fakeSearch{
+		page: search.Page{Items: []store.Nest{*fullNest()}},
+		nest: fullNest(),
+	}
+	app := newSearchApp(t, searcher)
+
+	paths := []string{
+		"/.well-known/huginn-flock.json",
+		"/api/v1/nests",
+		"/api/v1/nests/" + fullNest().NestID,
+	}
+	for _, path := range paths {
+		t.Run(path, func(t *testing.T) {
+			resp, err := app.Test(getRequest(t, path))
+			if err != nil {
+				t.Fatalf("request: %v", err)
+			}
+			defer closeResponse(t, resp.Body)
+
+			if resp.StatusCode != fiber.StatusOK {
+				t.Fatalf("status = %d, want 200", resp.StatusCode)
+			}
+			if got := resp.Header.Get("Content-Type"); !strings.HasPrefix(got, "application/json") {
+				t.Errorf("Content-Type = %q, want application/json", got)
+			}
+			if got := resp.Header.Get("Huginn-Spec-Version"); got != "1.0.0-rc.1" {
+				t.Errorf("Huginn-Spec-Version = %q", got)
+			}
+			if got := resp.Header.Get("X-Request-ID"); got == "" {
+				t.Error("X-Request-ID is empty")
+			}
+			if got := resp.Header.Get("Set-Cookie"); got != "" {
+				t.Errorf("Set-Cookie = %q, want none", got)
+			}
+			if got := resp.Header.Get("Access-Control-Allow-Origin"); got != "" {
+				t.Errorf("Access-Control-Allow-Origin = %q, CORS must stay disabled", got)
+			}
+
+			wantCache := ""
+			if path == "/.well-known/huginn-flock.json" {
+				wantCache = "public, max-age=300"
+			}
+			if got := resp.Header.Get("Cache-Control"); got != wantCache {
+				t.Errorf("Cache-Control = %q, want %q", got, wantCache)
+			}
+		})
 	}
 }
