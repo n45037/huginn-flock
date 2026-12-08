@@ -1,6 +1,6 @@
 # F03 — Health checker
 
-Status: in progress
+Status: complete
 Goal: continuously re-verify every listed nest through the SSRF-safe client,
 track failures and observation timestamps, move listings between `listed` and
 `unreachable` with the protocol threshold and backoff, and expose enough
@@ -48,7 +48,7 @@ Read first: `AGENTS.md`, `docs/PLAN.md`, `docs/PROGRESS.md`,
   behavior, status transitions, backoff, metrics, and operations. Record the
   scheduling decision in an ADR.
 
-- [ ] **Task 5 — Verification and hand-off.** Run `make check`, the PostgreSQL
+- [x] **Task 5 — Verification and hand-off.** Run `make check`, the PostgreSQL
   integration suite, and the protocol contract check; review the final diff;
   update `docs/PLAN.md`, this file, and `docs/PROGRESS.md` with a complete
   hand-off. Commit each task with a conventional message.

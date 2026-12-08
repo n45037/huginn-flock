@@ -1,6 +1,6 @@
 # PLAN.md — Huginn Flock
 
-Status: F02 registry complete
+Status: F03 health complete
 Updated: 2026-12-08
 Repository: `huginn-flock`
 
@@ -177,7 +177,7 @@ Conflicts:
 |---|---|---|
 | F01 Foundation | complete | `plans/01-foundation.md` |
 | F02 Registry | complete | `plans/02-registry.md` |
-| F03 Health checker | not started | `plans/03-health.md` (not materialized) |
+| F03 Health checker | complete | `plans/03-health.md` |
 | F04 Search | not started | `plans/04-search.md` (not materialized) |
 | F05 Admin and moderation | not started | `plans/05-admin-moderation.md` (not materialized) |
 | F06 Client integration | not started | `plans/06-client-integration.md` (not materialized) |
@@ -231,9 +231,13 @@ indexing, federation conflict rules, and admin authentication/audit.
   well-known document and error envelope are live, canonical URLs and the
   SSRF-safe client are implemented, and signed challenge/register/update/delete
   work against PostgreSQL.
+- F03 health checking is complete: `next_check_at` scheduling with leased
+  claims, a configurable worker pool, SSRF-safe re-verification, three-failure
+  transition to `unreachable`, one-success recovery, exponential backoff,
+  in-process metrics, and a `CheckNow` seam for F05 admin relisting.
 - Git repository is initialized with local commits; no remote yet.
 - `spec/` is the full `huginn-protocol` `1.0.0-rc.1` snapshot; `SPEC_VERSION` is
   `1.0.0-rc.1`.
-- `plans/01-foundation.md` and `plans/02-registry.md` are materialized and
-  complete.
-- Start at F03: materialize `plans/03-health.md` before coding.
+- `plans/01-foundation.md`, `plans/02-registry.md`, and `plans/03-health.md`
+  are materialized and complete.
+- Start at F04: materialize `plans/04-search.md` before coding.
