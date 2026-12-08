@@ -19,10 +19,11 @@ SHELL := /bin/sh
 GO ?= go
 BINARY := bin/flock
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+REVISION ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 GOLANGCI_LINT_VERSION ?= v2.15.0
 GOLANGCI_LINT ?= $(shell command -v golangci-lint 2>/dev/null || echo "$$($(GO) env GOPATH)/bin/golangci-lint")
 
-.PHONY: all dev build test test-integration bench load-test lint check migrate seed backup restore sync-spec contract-check tools clean
+.PHONY: all dev build docker-build test test-integration bench load-test lint check migrate seed backup restore sync-spec contract-check release-check tools clean
 
 all: check
 
@@ -32,6 +33,9 @@ dev:
 build:
 	@mkdir -p $(dir $(BINARY))
 	$(GO) build -trimpath -ldflags "-X main.version=$(VERSION)" -o $(BINARY) ./cmd/flock
+
+docker-build:
+	docker build --build-arg VERSION=$(VERSION) --build-arg REVISION=$(REVISION) -t huginn-flock:$(VERSION) .
 
 test:
 	$(GO) test ./...
@@ -73,6 +77,9 @@ sync-spec:
 # Requires a huginn-protocol checkout beside this repository.
 contract-check:
 	node ../protocol/scripts/contract-check.mjs --spec spec
+
+release-check:
+	./scripts/release-check.sh
 
 tools:
 	$(GO) install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)

@@ -1,129 +1,141 @@
 # PROGRESS.md — Huginn Flock
 
-Updated: 2026-12-08 by OpenCode (F07 federation blocker)
+Updated: 2026-12-08 by OpenCode (F08 hardening and release)
 
 ## Hand-off
 
-- **Last session:** 2026-12-08 — completed F06 client integration, then
-  attempted to start F07 federation. F07 is **blocked**: the vendored protocol
-  `1.0.0-rc.1` explicitly excludes federation and requires
-  `features.federation` to be `false`. No F07 code was written.
-- **Current chunk:** F07 — Federation. **Status: blocked on `huginn-protocol`.**
-  `plans/07-federation.md` records the blocker and the required protocol work.
-  Do not start F08 in this session.
-- **Exact next task:** decide whether to (a) open a `huginn-protocol` chunk to
-  define federation, or (b) explicitly defer F07 as post-v1 and then start F08
-  hardening/release. Do not invent peer/attribution/freshness fields or flip
-  `features.federation` before the protocol changes.
-- **Build/test:** green; unchanged by the F07 investigation (no code changes).
+- **Last session:** 2026-12-08 — completed F08 hardening and release: private
+  Prometheus metrics, migration checksums, backup/restore scripts, search
+  benchmarks and query plans, security headers, trusted-proxy support,
+  rate-limit headers, OCI/Docker polish, and a release gate. F07 federation is
+  explicitly deferred post-v1 because the protocol says `features.federation`
+  must be `false` and defines no federation contract.
+- **Current chunk:** F08 — Hardening and release. **Status: complete.** Do not
+  start a new chunk or F07 code. All planned flock chunks are now done.
+- **Exact next task:** human release review, then tag `flock-v0.1.0` and publish
+  the image using `docs/release.md`. F07 federation starts only after
+  `huginn-protocol` defines the federation contract (see
+  `plans/07-federation.md`).
+- **Build/test:** green.
   - `make check` passes (go vet, golangci-lint v2.15.0 with 0 issues,
-    `go test ./...`, build).
+    `go test ./...`, build, shell syntax checks).
   - `TEST_DATABASE_URL=... make test-integration` passes against PostgreSQL 18
-    (`internal/store`, `internal/health`, and `internal/e2e`).
+    (`internal/store`, `internal/health`, `internal/e2e`).
   - `TEST_DATABASE_URL=... go test -race -count=1 ./...` passes.
   - Contract check passes:
     `node ../protocol/scripts/contract-check.mjs --spec spec` →
     spec `1.0.0-rc.1`, 99 golden, 94 invalid, 93 schemas, manifest verified.
-  - Live smoke on a migrated and seeded development database (port 18081):
-    `/healthz` and `/readyz` return `200` with `Cache-Control: no-store`; the
-    well-known document returns `200` with `public, max-age=300`; filtered
-    search returns the seeded Alpha Gaming listing with `page.next: null`;
-    detail returns the same listing; the seeded delisted ID returns
-    `404 not_found` with the shared envelope. All responses carried
-    `Huginn-Spec-Version: 1.0.0-rc.1` and `X-Request-Id`.
+  - Docker build passes with version/revision build args; labels and
+    `HEALTHCHECK` verified with `docker image inspect`.
+  - Live smoke on the development database: metrics served only on
+    `127.0.0.1:19090` while the public listener returned `404` for `/metrics`;
+    security headers present; first search returned `X-RateLimit-*`, the second
+    returned `429` with `Retry-After`; `/healthz` and `/readyz` are `no-store`.
+  - Backup/restore was verified with the PostgreSQL 18 container client:
+    a dump restored into a fresh database with 5 nests and 6 checksummed
+    migrations. The host's PostgreSQL 17 `pg_dump` correctly refuses to dump a
+    PostgreSQL 18 server, so use a PG18 client.
 - **What works:**
-  - `docs/client-api.md` is the client integration entry point. It links the
-    pinned OpenAPI, flock behavior, conventions, errors, and schemas; documents
-    the well-known flow, `/healthz` vs `/readyz`, every search filter and cursor
-    rule, detail semantics, response headers, error/retry rules, and the trust
-    rule that a client must verify a nest directly at `{url}/.well-known/huginn`.
-    It also records that CORS is intentionally absent and browser tooling needs
-    a same-origin proxy.
-  - `docs/compatibility.md` records the vendored `1.0.0-rc.1` snapshot, flock
-    API v1, the nest well-known fields the flock validates, the nest versions
-    it accepts and echoes, client compatibility rules, a consumer matrix, and
-    the upgrade rules. It explicitly notes the stale adoption tables in the
-    immutable `spec/` snapshot.
-  - The public discovery surface is unauthenticated and sets no cookies.
-    `/.well-known/huginn-flock.json` remains `public, max-age=300`;
-    `/healthz` and `/readyz` are now `no-store`. `TestPublicDiscoverySurface`
-    locks the headers and the absence of `Access-Control-Allow-Origin`.
-  - `internal/e2e` drives the real Fiber app, real store, real registry, real
-    search service, and real SSRF-safe verifier against a disposable PostgreSQL
-    schema and a fake loopback nest. It requests a challenge, signs the exact
-    canonical bytes with Ed25519, registers, searches by
-    text/tag/feature/API version, fetches detail, checks an unknown ID and a
-    delisted record both return `404 not_found`, and confirms the delisted
-    record is absent from search.
-  - `make test-integration` includes `./internal/e2e`; the README layout and
-    commands mention the package.
-  - `docs/architecture.md`, `docs/PLAN.md`, and `README.md` describe the client
-    surface, the no-CORS decision, the e2e test, and the F06 completion state.
-  - No wire behavior changed: no endpoint, field, header, status, or schema was
-    added or modified. `spec/` is untouched.
-- **F07 blocker:** the protocol snapshot says v1 flocks are independent
-  directories and `features.federation` is `false`; it defines no peer record,
-  signed federation payload, public attribution/freshness field, or conflict
-  rules. The flock cannot implement F07 without a protocol change. The required
-  protocol work is enumerated in `plans/07-federation.md`:
-  advertisement/versioning, peer identity and signatures, attribution and
-  freshness, direct-registration conflict rules, and admin/safety controls.
-  Do not add a hidden ingestion path while advertising federation as false.
+  - `internal/metrics` uses `prometheus/client_golang` and exposes
+    `flock_http_requests_total`, request latency, in-flight requests,
+    `flock_build_info`, Go/process metrics, and health gauges. Metrics are
+    disabled by default; `FLOCK_METRICS_ADDRESS` starts a separate `net/http`
+    listener with `/metrics` so the public Fiber app never exposes it. Health
+    gauges update every 15 seconds from `health.MetricsSnapshot`.
+  - `internal/store.Migrate` adds `schema_migrations.checksum` idempotently,
+    records SHA-256 for every applied migration, refuses a changed applied file,
+    and backfills null checksums once with a warning.
+  - `scripts/backup.sh` writes a mode-0600 custom dump to `$FLOCK_BACKUP_DIR`
+    or `$HOME/flock-backups` with a temporary-file/rename flow.
+    `scripts/restore.sh` requires `FLOCK_RESTORE_CONFIRM=restore` and uses
+    `pg_restore --clean --if-exists --single-transaction`. `make backup` and
+    `make restore` wrap them, and `make lint` runs `sh -n` on every script.
+  - `internal/store/search_bench_test.go` seeds 500 listings into a disposable
+    schema and benchmarks text/tag/feature/last_seen/created search. `make
+    bench` runs it; `scripts/load-test.sh` wraps `hey` for a running flock.
+    `docs/performance.md` contains real 10k-row `EXPLAIN (ANALYZE, BUFFERS)`
+    plans and index notes.
+  - Security headers are applied to every response: `X-Content-Type-Options:
+    nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and a
+    JSON-safe `Content-Security-Policy`.
+  - Trusted proxy support is opt-in: `FLOCK_TRUST_PROXY=true` requires
+    `FLOCK_TRUSTED_PROXIES` IPs/CIDRs. Only trusted peers can supply
+    `X-Forwarded-For`; spoofed headers from other peers are ignored. The
+    default remains direct-peer `c.IP()`.
+  - Every limited route sets `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and
+    `X-RateLimit-Reset`; `429` also sets `Retry-After`. The limiter now exposes
+    a `Decision`/`Take` API while keeping `Allow` compatible.
+  - The Dockerfile has OCI title/description/version/revision/source/license
+    labels, a `/readyz` `HEALTHCHECK` using `FLOCK_PORT`, and `STOPSIGNAL
+    SIGTERM`. `make docker-build` passes version and revision build args.
+  - `scripts/release-check.sh` / `make release-check` refuses a dirty tree and
+    runs check, integration, race, contract, and Docker build. `docs/release.md`
+    covers tagging, image publication, rollback, AGPL compliance, and the
+    release checklist.
+  - `docs/security.md`, `docs/deployment.md`, `docs/architecture.md`,
+    `docs/client-api.md`, README, `.env.example`, `flock.example.toml`, and
+    `compose.yaml` are updated for metrics, trusted proxies, rate-limit headers,
+    migration checksums, backup/restore, and release operations.
 - **What is stubbed or missing:**
-  - No `huginn-client` implementation; C07 discovery/invites is a later client
-    chunk. F06 proves the flock contract and server flow, not the UI.
-  - The OpenAPI document is published in the repository (`spec/openapi/`) and
-    linked from the client guide. The flock does not serve a runtime
-    `/openapi` endpoint because the snapshot uses relative `$ref`s; adding one
-    would be a protocol/product decision.
-  - CORS is deliberately not implemented. There is no browser client and no
-    protocol-defined origin policy. Browser tooling needs a same-origin proxy.
-  - The e2e test covers register → search → detail plus unknown and delisted
-    visibility. Update, delete, health transitions, reports, and admin flows
-    have their own unit/integration coverage but are not repeated in the client
-    e2e test.
-  - No generated Go/Rust client types are vendored; codegen remains optional
-    per the protocol.
-  - The vendored `spec/docs/adoption.md` and `spec/docs/compatibility.md` still
-    describe the flock as a placeholder. They are immutable at `rc.1`; refresh
-    them in `huginn-protocol`, not here.
-  - Federation (F07) is blocked on the protocol, not on flock code. Hardening
-    and release (F08) remains not started.
+  - F07 federation is deferred post-v1. v1 advertises
+    `features.federation: false`; `plans/07-federation.md` lists the protocol
+    work required before any peer code.
+  - Distributed tracing/OTLP export is not implemented. Structured logs plus
+    `X-Request-ID` provide request correlation; metrics are on the private
+    listener. An OTLP exporter would be a later observability chunk.
+  - Rate limits and metrics are per process. There is no shared limiter, no
+    distributed health coordination, and no metrics aggregation.
+  - No release tag or published image exists yet. `make release-check` is a
+    gate; tagging and pushing are manual steps in `docs/release.md`.
+  - The metrics listener has no authentication. It is intended for a private
+    interface or firewall; never route it through the public reverse proxy.
+  - Backup/restore scripts require the PostgreSQL 18 client. A host with an
+    older client fails with a version mismatch; use the container client or
+    install PG18.
+  - No audit-log endpoint, online admin-token rotation, or automatic report
+    purge exists. These were already post-F05 gaps.
+  - The vendored protocol adoption/compatibility tables are stale (written
+    before F02); `huginn-protocol` must refresh them.
+  - The reference `huginn-client` and `huginn-nest` are not built yet; the
+    flock contract is ready, but downstream adoption is a separate repo effort.
 - **Traps:**
-  - **Do not implement F07 in this repository before the protocol.** v1 says
-    `features.federation` must be `false` and federation is out of scope. Any
-    peer table, ingestion loop, attribution field, or admin endpoint added now
-    would be invented wire behavior.
-  - Do not flip `features.federation` to `true` in the well-known document to
-    "prepare" for federation; the protocol test and clients expect `false`.
-  - `internal/e2e` skips when `TEST_DATABASE_URL` is unset. `make check` is still
-    green without PostgreSQL, but it does not prove the e2e flow; run
-    `make test-integration` for that.
-  - The fake nest serves `/.well-known/huginn` (no `.json`) because that is the
-    path the SSRF-safe verifier fetches. Do not change it to the flock
-    well-known path.
-  - The e2e test must keep using `internal/verify` with loopback enabled; do
-    not bypass the SSRF client with a fake verifier, or the test stops covering
-    the production fetch path.
-  - The e2e test delists with direct SQL because the public API has no delist
-    operation. Do not add a test-only endpoint.
-  - `TestPublicDiscoverySurface` asserts no `Access-Control-Allow-Origin`. If a
-    future browser client needs CORS, change the policy deliberately and update
-    this test; do not add a wildcard.
-  - `/healthz` and `/readyz` are `no-store`; the well-known document is
-    `public, max-age=300`. Keep that split.
-  - The OpenAPI document is not served at runtime. If a client asks for a
-    runtime contract URL, treat it as a protocol change and record the gap.
-  - Do not edit the adoption tables inside `spec/`. The protocol repository owns
-    them; the flock's `docs/compatibility.md` records the actual state.
-  - `internal/e2e` contains only test files. Do not put production helpers
-    there; use the owning package instead.
-  - The protocol header is emitted as `X-Request-Id` by Fiber; HTTP header
-    names are case-insensitive. Do not add a second request ID header.
-  - The live smoke needs `make migrate` and `make seed` (or an equivalent
-    populated database) before search/detail have data.
-  - `make test-integration` now includes e2e, so it requires PostgreSQL and
-    enough time to compile the extra package.
+  - `FLOCK_METRICS_ADDRESS` is empty by default. When set, `/metrics` is on a
+    separate listener; the public app must keep returning `404` for `/metrics`.
+    Use `127.0.0.1:9090` or a private interface. `0.0.0.0` is allowed for
+    containers but must be firewalled and must not be published publicly.
+  - Metrics labels are method, route pattern, and status only. Never add IP,
+    nest ID, token, query, or cursor labels.
+  - Health gauges refresh every 15 seconds; a scrape immediately after startup
+    can show zeros until the first update. That is expected.
+  - `schema_migrations.checksum` is added by the migrator, not by a numbered
+    migration. Existing databases are backfilled once with a warning. Never
+    edit an applied migration; add a new file.
+  - The backup script uses `pg_dump`; the server is PostgreSQL 18. A PG17 host
+    client fails with "server version mismatch". Use the PG18 container client.
+  - `restore.sh` is destructive (`--clean --if-exists --single-transaction`) and
+    requires `FLOCK_RESTORE_CONFIRM=restore`. Prefer a fresh empty database.
+  - `make bench` needs `TEST_DATABASE_URL` and is manual; it is not part of
+    `make check`. The benchmark seeds 500 rows into a disposable schema.
+  - The text-search plan can be a sequential scan for rare terms because the
+    `OR` combines FTS and trigram predicates. `docs/performance.md` records
+    this; do not change the search contract without a protocol/plan review.
+  - `FLOCK_TRUST_PROXY` is off by default. If enabled, it requires explicit
+    `FLOCK_TRUSTED_PROXIES` IPs/CIDRs. Never trust a blanket private range
+    unless every address in it is a proxy.
+  - Rate-limit headers are emitted by fasthttp as `X-Ratelimit-*` (HTTP header
+    names are case-insensitive). `Retry-After` remains on `429`.
+  - Security headers are on every response; do not remove the CSP or `nosniff`
+    when adding a new route.
+  - The Docker `HEALTHCHECK` uses `FLOCK_PORT` at runtime. If the container is
+    run with a custom port, set `FLOCK_PORT` for the healthcheck too.
+  - `make release-check` refuses a dirty tree. Commit docs before running it.
+  - `make release-check` needs `TEST_DATABASE_URL`, Node with the protocol
+    `npm ci` dependencies, and Docker. It is intentionally slower than
+    `make check`.
+  - `make check` does not run the e2e test without `TEST_DATABASE_URL`; the e2e
+    package skips. Use `make test-integration` for the full flow.
+  - The Prometheus client adds Go module dependencies; keep `go.mod`/`go.sum`
+    pinned and run `go mod tidy` after metrics changes.
 - **Commands:**
   - `docker compose up -d --build` (PostgreSQL + migrate + flock)
   - `docker compose up -d postgres` (database only)
@@ -131,37 +143,34 @@ Updated: 2026-12-08 by OpenCode (F07 federation blocker)
   - `make migrate`, `make seed`, `make dev`, `make check`
   - `TEST_DATABASE_URL='postgres://flock:flock-dev-only@localhost:5432/flock?sslmode=disable' make test-integration`
   - `TEST_DATABASE_URL='postgres://flock:flock-dev-only@localhost:5432/flock?sslmode=disable' go test -race -count=1 ./...`
-  - `TEST_DATABASE_URL='postgres://flock:flock-dev-only@localhost:5432/flock?sslmode=disable' go test -count=1 -v ./internal/e2e`
+  - `TEST_DATABASE_URL='postgres://flock:flock-dev-only@localhost:5432/flock?sslmode=disable' make bench`
+  - `make load-test URL=http://localhost:8081`
+  - `FLOCK_METRICS_ADDRESS=127.0.0.1:19090 ./bin/flock serve` then
+    `curl -fsS 127.0.0.1:19090/metrics`
+  - `make backup OUT=/secure/backups`
+  - `FLOCK_RESTORE_CONFIRM=restore make restore DUMP=/secure/backups/flock-YYYYmmdd-HHMMSS.dump`
+  - `make docker-build VERSION=flock-v0.1.0 REVISION=$(git rev-parse --short HEAD)`
+  - `TEST_DATABASE_URL=... make release-check`
   - `node ../protocol/scripts/contract-check.mjs --spec spec`
-  - Live smoke: `FLOCK_PORT=18081 FLOCK_PUBLIC_URL=http://localhost:18081 ./bin/flock serve`
-  - `curl -fsS localhost:8081/.well-known/huginn-flock.json`
-  - `curl -fsS 'localhost:8081/api/v1/nests?q=gaming&tag=community&feature=media&api_version=v1&sort=last_seen&limit=10'`
-  - `curl -fsS 'localhost:8081/api/v1/nests/nst_01ARZ3NDEKTSV4RRFFQ69G5FAV'`
-  - `curl -i localhost:8081/healthz`, `curl -i localhost:8081/readyz`
 - **Open questions / protocol gaps:**
-  - The protocol snapshot's adoption/compatibility tables are stale (written
-    before F02). `huginn-protocol` must refresh them; the flock cannot edit the
-    snapshot.
-  - v1 has no runtime OpenAPI discovery endpoint. The client guide points at
-    the repository snapshot. If runtime discovery is required, define it in the
-    protocol first.
-  - v1 defines no CORS behavior. The native client does not need it; browser
-    tooling needs a same-origin proxy.
-  - The compatibility matrix describes the contract; `huginn-client` C07 is not
-    implemented yet, so its row says the contract is ready, not that discovery
-    UI exists.
-  - Invite formats are nest/client concerns, not flock API. The flock only
-    returns a canonical nest URL plus public metadata.
-  - The client must still verify a nest directly. A flock cannot prove ongoing
-    identity beyond its health checks and stored snapshot.
-  - Federation is the blocking protocol gap. v1 explicitly says it is out of
-    scope and requires `features.federation: false`. A future protocol chunk
-    must define advertisement/versioning, peer identity and signatures,
-    attribution/freshness, direct-registration conflict rules, and admin/safety
-    controls before F07 can be coded. See `plans/07-federation.md`.
-  - Open product decision: defer F07 as post-v1 and release the v1 scope
-    (F01–F06 + F08), or pause the flock and open a `huginn-protocol` federation
-    chunk first. The flock must not decide this by inventing a wire surface.
+  - F07 federation needs a protocol contract: advertisement/versioning, peer
+    identity/signatures, attribution/freshness, direct-registration conflict
+    rules, and admin/safety controls. Do not add peer tables or flip
+    `features.federation` before that.
+  - OTLP/distributed tracing is deferred; request IDs correlate logs but there
+    is no span exporter.
+  - Metrics are operational and not part of the public OpenAPI. If a runtime
+    metrics contract is ever needed, define it outside the client API.
+  - The release tag name `flock-v0.1.0` is a proposal in `docs/release.md`; the
+    human reviewer should confirm it before tagging.
+  - The protocol adoption table still lists the flock as not adopted. The flock
+    vendors `1.0.0-rc.1` and passes the contract check; protocol docs must be
+    refreshed in `huginn-protocol`.
+  - Downstream `huginn-nest` and `huginn-client` must vendor the RC snapshot and
+    pass their own contract checks before the protocol `1.0.0` stable gate is
+    satisfied. The flock side is ready.
+  - F07 remains post-v1; the next product decision is whether to define
+    federation in the protocol or leave v1 as independent directories.
 
 ## Current state
 
@@ -170,22 +179,49 @@ Updated: 2026-12-08 by OpenCode (F07 federation blocker)
 | Git repository | initialized; `origin` is `github.com:n45037/huginn-flock` |
 | Go module | `github.com/huginn/huginn-flock` |
 | Fiber app | working |
-| PostgreSQL schema | `0001_init`, `0002_registry`, `0003_health`, `0004_search`, `0005_search_last_seen`, `0006_admin` |
+| PostgreSQL schema | `0001_init`–`0006_admin`; `schema_migrations` now has checksums |
 | Protocol snapshot | `1.0.0-rc.1`, manifest verified |
 | Registry | signed challenge/register/update/delete working |
 | Public search/detail | working: FTS/trigram, filters, keyset cursors |
 | Health checker | working: lease claims, workers, transitions, backoff, metrics |
 | Reports | working: public filing, 24-hour window, salted reporter hashes |
 | Admin | working: hashed tokens, capabilities, audit, delist/relist, report queue |
-| Rate limits | working: per-source fixed windows with 429/Retry-After |
+| Rate limits | working: per-source fixed windows, `Retry-After`, rate-limit headers |
 | Client integration | working: client guide, no-CORS policy, e2e client flow, compatibility matrix |
-| Federation | blocked on `huginn-protocol`; no F07 code |
-| Docker image | working |
+| Federation | deferred post-v1; blocked on protocol |
+| Observability | private Prometheus listener, health gauges, structured logs |
+| Migrations | forward-only with SHA-256 checksums and backfill |
+| Backup/restore | scripts + runbook; PG18 client required |
+| Performance | benchmarks, load script, real query plans |
+| Security | headers, opt-in trusted proxies, rate-limit headers |
+| Release | OCI labels, Docker healthcheck, release-check gate; tag pending |
+| Docker image | builds and labels verified |
 | CI | workflow present, not yet run remotely |
-| Current chunk file | `plans/06-client-integration.md` complete |
-| Next chunk file | `plans/07-federation.md` created, blocked |
+| Current chunk file | `plans/08-hardening-release.md` complete |
+| Next | human release review and `flock-v0.1.0`; F07 only after protocol |
 
 ## Session log
+
+### 2026-12-08 — F08 hardening and release
+- Added `internal/metrics` with Prometheus request/health/build collectors and a
+  separate `FLOCK_METRICS_ADDRESS` listener; public `/metrics` remains `404`.
+- Added migration checksums with one-time backfill and changed-file refusal;
+  tested with `fstest.MapFS`.
+- Added `scripts/backup.sh`, `scripts/restore.sh`, Makefile wrappers, shell
+  syntax checks, and a verified PG18 dump/restore run.
+- Added search benchmarks, `make bench`, `scripts/load-test.sh`,
+  `docs/performance.md`, and real 10k-row query plans.
+- Added security headers, opt-in trusted proxies with IP/CIDR validation,
+  `X-RateLimit-*` headers, and tests for spoofed forwarding headers.
+- Added OCI labels, Docker healthcheck, `STOPSIGNAL`, `make docker-build`,
+  `scripts/release-check.sh`, `make release-check`, and `docs/release.md`.
+- Updated README, PLAN, architecture, security, deployment, client API, config
+  examples, and compose.
+- Verified `make check`, integration, race, contract, Docker build, metrics
+  isolation, security headers, rate-limit headers, backup/restore, and
+  benchmarks.
+- Commits: `09747a6` plan, `54ac355` metrics, `d16cbee` migrations/backup,
+  `5c6ec66` performance, `4687bdd` security, plus this release/hand-off commit.
 
 ### 2026-12-08 — F07 federation blocked
 - Started F07 by reading the master plan, flock PLAN, and vendored protocol

@@ -1,6 +1,6 @@
 # F08 — Hardening and release
 
-Status: in progress
+Status: complete
 Goal: make the flock operable and releasable. Add Prometheus metrics and a
 separate metrics listener, migration checksum safety, backup/restore tooling,
 search benchmarks and query-plan documentation, security headers and trusted
@@ -60,7 +60,7 @@ Read first: `AGENTS.md`, `docs/PLAN.md`, `docs/PROGRESS.md`,
   `X-Forwarded-For` when trust is off, and trusted-proxy behavior. Update the
   security and deployment docs.
 
-- [ ] **Task 5 — Release workflow, Docker polish, verification, and hand-off.**
+- [x] **Task 5 — Release workflow, Docker polish, verification, and hand-off.**
   Add `scripts/release-check.sh` and `make release-check`: clean tree, version
   and protocol consistency, `make check`, PostgreSQL integration, race suite,
   contract check, and a Docker build. Add OCI image labels, a Docker

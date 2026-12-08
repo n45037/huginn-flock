@@ -35,6 +35,16 @@ RUN CGO_ENABLED=0 go build \
 
 FROM alpine:3.22
 
+ARG VERSION=dev
+ARG REVISION=unknown
+
+LABEL org.opencontainers.image.title="Huginn Flock" \
+      org.opencontainers.image.description="A replaceable public discovery service for self-hosted Huginn nests." \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}" \
+      org.opencontainers.image.source="https://github.com/n45037/huginn-flock" \
+      org.opencontainers.image.licenses="AGPL-3.0-or-later"
+
 RUN apk add --no-cache ca-certificates tzdata \
     && addgroup -S flock \
     && adduser -S -G flock -H -h /app flock
@@ -44,6 +54,11 @@ COPY --from=build /out/flock /app/flock
 
 USER flock
 EXPOSE 8081
+
+HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
+    CMD wget -q -O /dev/null "http://127.0.0.1:${FLOCK_PORT:-8081}/readyz" || exit 1
+
+STOPSIGNAL SIGTERM
 
 ENTRYPOINT ["/app/flock"]
 CMD ["serve"]

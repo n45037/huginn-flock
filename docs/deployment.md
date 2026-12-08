@@ -232,6 +232,8 @@ Requirements:
   `[[admin_tokens]]` set) and a unique `FLOCK_REPORT_HASH_SALT`; both belong in
   a secret manager.
 - [ ] Keep `FLOCK_ALLOW_LOOPBACK_HTTP=false`.
+- [ ] If `FLOCK_METRICS_ADDRESS` is set, bind it to a private interface and
+  firewall it; never proxy `/metrics` through the public hostname.
 - [ ] Restrict `/api/v1/admin` to private networking and review the default
   per-source rate limits for the expected traffic. If the flock sits behind a
   reverse proxy, set `FLOCK_TRUST_PROXY=true` and an explicit

@@ -1,6 +1,6 @@
 # PLAN.md — Huginn Flock
 
-Status: F06 client integration complete; F07 blocked on protocol federation contract
+Status: F08 hardening and release complete; F07 federation deferred post-v1
 Updated: 2026-12-08
 Repository: `huginn-flock`
 
@@ -182,7 +182,7 @@ conflict schema. See `plans/07-federation.md`.
 | M2 Discovery | F03–F04: health checker and search |
 | M3 Operations | F05–F06: admin/moderation and client integration |
 | M4 Federation | F07: optional peer ingestion (blocked on protocol) |
-| M5 Release | F08: hardening, backup, load test, release |
+| M5 Release | F08: hardening, backup, load test, release (complete; tag pending) |
 
 ## 12. Chunk index
 
@@ -195,7 +195,7 @@ conflict schema. See `plans/07-federation.md`.
 | F05 Admin and moderation | complete | `plans/05-admin-moderation.md` |
 | F06 Client integration | complete | `plans/06-client-integration.md` |
 | F07 Federation | blocked on protocol | `plans/07-federation.md` |
-| F08 Hardening and release | not started | `plans/08-hardening-release.md` (not materialized) |
+| F08 Hardening and release | complete | `plans/08-hardening-release.md` |
 
 Each chunk has 3–5 tasks and must fit in one session. See `AGENTS.md` for the stop rule.
 
@@ -263,16 +263,21 @@ Still to write with their chunks: federation conflict rules.
   a documented no-CORS decision, `no-store` health endpoints, a real
   register → search → detail integration test against PostgreSQL and a fake
   SSRF-safe nest, and an operational flock/nest/client compatibility matrix.
+- F07 federation is **deferred post-v1**: v1 explicitly advertises
+  `features.federation: false`, defines no peer/attribution/freshness schema,
+  and says cross-flock federation requires an additive field or a new major
+  version. `plans/07-federation.md` records the required protocol work.
+- F08 hardening and release is complete: private Prometheus metrics with
+  request/health instrumentation, migration checksums, backup/restore scripts,
+  benchmark and query-plan documentation, security headers, explicit trusted
+  proxy support, protocol rate-limit headers, OCI labels, a Docker healthcheck,
+  and a `make release-check` gate. F07 is intentionally out of scope.
 - Git repository is initialized with `origin` at
   `github.com:n45037/huginn-flock`; `main` tracks `origin/main`.
 - `spec/` is the full `huginn-protocol` `1.0.0-rc.1` snapshot; `SPEC_VERSION` is
   `1.0.0-rc.1`.
-- `plans/01-foundation.md` through `plans/06-client-integration.md` are
-  materialized and complete.
-- F07 federation is **blocked on the protocol**: v1 explicitly advertises
-  `features.federation: false`, defines no peer/attribution/freshness schema,
-  and says cross-flock federation requires an additive field or a new major
-  version. `plans/07-federation.md` records the required protocol work; do not
-  code it in this repository first.
-- F08 hardening and release is not started. It can proceed only if the project
-  explicitly defers F07 as post-v1, or after the federation protocol lands.
+- `plans/01-foundation.md` through `plans/06-client-integration.md` and
+  `plans/08-hardening-release.md` are materialized and complete.
+- Next: a human release review, then tag `flock-v0.1.0` and publish the image
+  using `docs/release.md`. F07 stays post-v1 until the protocol defines
+  federation.

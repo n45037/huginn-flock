@@ -4,14 +4,16 @@ A replaceable public discovery service for self-hosted Huginn nests.
 A flock stores only public nest metadata: signed listings, health status, and
 search. It is never in the message or media path, and anyone can run their own.
 
-**Status:** F06 client integration. The flock vendors `huginn-protocol`
+**Status:** F08 hardening and release. The flock vendors `huginn-protocol`
 `1.0.0-rc.1`, serves the RC well-known document, accepts signed register,
 update, and delete actions, continuously health-checks listings through the
 SSRF-safe client, serves the public search/detail API with FTS, trigram
 matching, filters, and opaque cursors, offers public abuse reports,
 hashed-token admin moderation, an internal audit trail, and per-source rate
-limits, and publishes a client guide, compatibility matrix, and an end-to-end
-register → search → detail test.
+limits, publishes a client guide and compatibility matrix, and adds private
+Prometheus metrics, migration checksums, backup/restore tooling, benchmarks,
+security headers, trusted-proxy support, and a release gate. Federation is
+deferred post-v1.
 
 ## Quick start
 
@@ -108,7 +110,8 @@ flock/nest/client version matrix is in
 [`docs/compatibility.md`](docs/compatibility.md).
 
 Search benchmarks, load-test guidance, and real query plans are in
-[`docs/performance.md`](docs/performance.md).
+[`docs/performance.md`](docs/performance.md). Release gating, tagging, image
+publication, and rollback are in [`docs/release.md`](docs/release.md).
 
 Insert development demo listings with `make seed` after migrating.
 
@@ -133,6 +136,8 @@ make bench      # PostgreSQL search benchmarks (manual)
 make load-test  # hey against a running flock (URL=... optional)
 make lint       # go vet + golangci-lint
 make check      # lint + test + build
+make docker-build  # build the container image (VERSION=..., REVISION=...)
+make release-check  # full release gate (clean tree, tests, contract, Docker)
 make migrate    # apply embedded migrations
 make seed       # insert development demo listings (never production)
 make backup     # write a custom PostgreSQL dump (OUT=dir optional)
