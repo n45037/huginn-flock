@@ -87,3 +87,15 @@ func (s *server) observeMetrics() fiber.Handler {
 		return err
 	}
 }
+
+// securityHeaders applies conservative headers to every response. The API is
+// JSON-only, so the CSP denies all resource loading and framing.
+func securityHeaders() fiber.Handler {
+	return func(c fiber.Ctx) error {
+		c.Set("X-Content-Type-Options", "nosniff")
+		c.Set("X-Frame-Options", "DENY")
+		c.Set("Referrer-Policy", "no-referrer")
+		c.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'")
+		return c.Next()
+	}
+}

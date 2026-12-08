@@ -147,13 +147,23 @@ All nest well-known fetches and health checks use one central safe client:
   database-enforced 24-hour duplicate window.
 - Limits are in-memory fixed windows: per process, reset on restart, and bounded
   in tracked keys. Over-limit requests return `429 rate_limited` with a
-  `Retry-After` header and a `retry_after` detail.
+  `Retry-After` header and a `retry_after` detail. Limited routes also send
+  `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset` (Unix
+  epoch seconds).
 - The existing per-nest live-challenge cap remains. Health checks are never
   triggered ad hoc by anonymous callers and are scheduled from a database lease
   with a bounded worker pool and exponential failure backoff.
-- Behind a reverse proxy, source keys are the proxy address unless proxy-header
-  trust is configured. Deployments must tune limits accordingly; the flock does
-  not trust forwarded headers by default.
+- Behind a reverse proxy, source keys are the direct peer unless
+  `trust_proxy` is enabled with an explicit `trusted_proxies` IP/CIDR allowlist.
+  Only requests from those peers may supply `X-Forwarded-For`; all other
+  forwarding headers are ignored. The default is no trust, so a spoofed header
+  cannot bypass source limits.
+- Security headers on every response: `X-Content-Type-Options: nosniff`,
+  `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and a JSON-safe
+  `Content-Security-Policy`.
+- Metrics are disabled by default and served only on the separate
+  `metrics_address` listener. Keep it on a private interface; never proxy it
+  through the public hostname.
 
 ## Secrets and logging
 

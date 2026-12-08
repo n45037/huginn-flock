@@ -208,8 +208,10 @@ Client-relevant statuses:
 | `503` | `unavailable` | Flock or PostgreSQL temporarily unavailable. |
 
 On `429`, wait for `Retry-After` and add jitter. Do not retry a `400` or `404`
-without changing the request. Do not log full request bodies, tokens, or
-signatures.
+without changing the request. Rate-limited routes also send
+`X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset` (Unix
+epoch seconds) on successful responses. Do not log full request bodies, tokens,
+or signatures.
 
 ## 5. Trust rules
 

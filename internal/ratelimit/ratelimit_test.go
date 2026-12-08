@@ -122,3 +122,34 @@ func TestNewClampsInvalidOptions(t *testing.T) {
 		t.Fatal("clamped limiter allowed more than one request")
 	}
 }
+
+func TestTakeDecision(t *testing.T) {
+	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	limiter := New(2, time.Minute, WithClock(func() time.Time { return now }))
+
+	first := limiter.Take("source")
+	if !first.Allowed || first.Limit != 2 || first.Remaining != 1 || !first.Reset.Equal(now.Add(time.Minute)) {
+		t.Fatalf("first decision = %+v", first)
+	}
+	second := limiter.Take("source")
+	if !second.Allowed || second.Remaining != 0 {
+		t.Fatalf("second decision = %+v", second)
+	}
+	third := limiter.Take("source")
+	if third.Allowed || third.Remaining != 0 || third.RetryAfter != time.Minute ||
+		!third.Reset.Equal(now.Add(time.Minute)) {
+		t.Fatalf("third decision = %+v", third)
+	}
+
+	now = now.Add(30 * time.Second)
+	blocked := limiter.Take("source")
+	if blocked.Allowed || blocked.RetryAfter != 30*time.Second {
+		t.Fatalf("blocked decision = %+v", blocked)
+	}
+
+	now = now.Add(31 * time.Second)
+	reset := limiter.Take("source")
+	if !reset.Allowed || reset.Remaining != 1 || !reset.Reset.Equal(now.Add(time.Minute)) {
+		t.Fatalf("reset decision = %+v", reset)
+	}
+}

@@ -77,6 +77,8 @@ type Config struct {
 	HealthCheckWorkers          int          `toml:"health_check_workers"`
 	HealthFailureThreshold      int          `toml:"health_failure_threshold"`
 	AllowLoopbackHTTP           bool         `toml:"allow_loopback_http"`
+	TrustProxy                  bool         `toml:"trust_proxy"`
+	TrustedProxies              []string     `toml:"trusted_proxies"`
 	AdminTokens                 []AdminToken `toml:"admin_tokens"`
 	ReportHashSalt              string       `toml:"report_hash_salt"`
 	RateLimitSearchPerMinute    int          `toml:"rate_limit_search_per_minute"`
@@ -199,6 +201,15 @@ func applyEnv(cfg *Config) error {
 	setInt("FLOCK_HEALTH_CHECK_WORKERS", &cfg.HealthCheckWorkers)
 	setInt("FLOCK_HEALTH_FAILURE_THRESHOLD", &cfg.HealthFailureThreshold)
 	setBool("FLOCK_ALLOW_LOOPBACK_HTTP", &cfg.AllowLoopbackHTTP)
+	setBool("FLOCK_TRUST_PROXY", &cfg.TrustProxy)
+	if v, ok := os.LookupEnv("FLOCK_TRUSTED_PROXIES"); ok {
+		cfg.TrustedProxies = nil
+		for _, value := range strings.Split(v, ",") {
+			if value = strings.TrimSpace(value); value != "" {
+				cfg.TrustedProxies = append(cfg.TrustedProxies, value)
+			}
+		}
+	}
 	setString("FLOCK_REPORT_HASH_SALT", &cfg.ReportHashSalt)
 	setInt("FLOCK_RATE_LIMIT_SEARCH_PER_MINUTE", &cfg.RateLimitSearchPerMinute)
 	setInt("FLOCK_RATE_LIMIT_REGISTRATION_PER_MINUTE", &cfg.RateLimitRegistrationPerMin)
@@ -258,6 +269,9 @@ func (c Config) Validate() error {
 	}
 	if c.AllowLoopbackHTTP && c.Env == "production" {
 		errs = append(errs, errors.New("allow_loopback_http must not be enabled in production"))
+	}
+	if err := validateTrustedProxies(c.TrustProxy, c.TrustedProxies); err != nil {
+		errs = append(errs, err)
 	}
 	if err := validateAdminTokens(c.AdminTokens); err != nil {
 		errs = append(errs, err)
@@ -363,6 +377,30 @@ func validateAdminTokens(tokens []AdminToken) error {
 		errs = append(errs, errors.New("at least one admin token must have the admin capability"))
 	}
 	return errors.Join(errs...)
+}
+
+// validateTrustedProxies requires an explicit allowlist when proxy-header
+// trust is enabled and accepts only IP addresses or CIDR ranges.
+func validateTrustedProxies(trustProxy bool, proxies []string) error {
+	if !trustProxy {
+		if len(proxies) != 0 {
+			return errors.New("trusted_proxies requires trust_proxy to be enabled")
+		}
+		return nil
+	}
+	if len(proxies) == 0 {
+		return errors.New("trust_proxy requires at least one trusted proxy IP or CIDR")
+	}
+	for _, proxy := range proxies {
+		if net.ParseIP(proxy) != nil {
+			continue
+		}
+		if _, _, err := net.ParseCIDR(proxy); err == nil {
+			continue
+		}
+		return fmt.Errorf("trusted_proxies contains %q, want an IP address or CIDR", proxy)
+	}
+	return nil
 }
 
 // validateMetricsAddress accepts an empty value (metrics disabled) or a

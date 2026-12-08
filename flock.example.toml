@@ -60,5 +60,10 @@ rate_limit_admin_per_minute = 60
 # Never enable this in production.
 allow_loopback_http = true
 
+# Optional trusted reverse proxy. Leave disabled unless the proxy overwrites
+# X-Forwarded-For and you understand the source-limit implications.
+trust_proxy = false
+trusted_proxies = []
+
 log_level = "info"
 log_format = "text"

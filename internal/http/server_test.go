@@ -20,6 +20,8 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -380,5 +382,109 @@ func TestRequestMetrics(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("metrics body is missing %q\n%s", want, body)
 		}
+	}
+}
+
+func TestSecurityHeaders(t *testing.T) {
+	app := newTestApp(t, nil)
+	for _, path := range []string{"/healthz", "/.well-known/huginn-flock.json", "/does-not-exist"} {
+		resp, err := app.Test(httptest.NewRequest("GET", path, nil))
+		if err != nil {
+			t.Fatalf("request %s: %v", path, err)
+		}
+		closeResponse(t, resp.Body)
+		if got := resp.Header.Get("X-Content-Type-Options"); got != "nosniff" {
+			t.Errorf("%s X-Content-Type-Options = %q", path, got)
+		}
+		if got := resp.Header.Get("X-Frame-Options"); got != "DENY" {
+			t.Errorf("%s X-Frame-Options = %q", path, got)
+		}
+		if got := resp.Header.Get("Referrer-Policy"); got != "no-referrer" {
+			t.Errorf("%s Referrer-Policy = %q", path, got)
+		}
+		if got := resp.Header.Get("Content-Security-Policy"); got == "" {
+			t.Errorf("%s Content-Security-Policy is empty", path)
+		}
+	}
+}
+
+func TestTrustedProxyIP(t *testing.T) {
+	client := &http.Client{
+		Timeout:   5 * time.Second,
+		Transport: &http.Transport{Proxy: nil},
+	}
+	start := func(t *testing.T, trust bool, proxies []string) string {
+		t.Helper()
+		app := New(Options{
+			Name:           "Test Flock",
+			TrustProxy:     trust,
+			TrustedProxies: proxies,
+		})
+		app.Get("/ip", func(c fiber.Ctx) error { return c.SendString(c.IP()) })
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatalf("listen: %v", err)
+		}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			_ = app.Listener(ln)
+		}()
+		t.Cleanup(func() {
+			_ = app.Shutdown()
+			<-done
+		})
+		return "http://" + ln.Addr().String()
+	}
+
+	tests := []struct {
+		name      string
+		trust     bool
+		proxies   []string
+		forwarded string
+		want      string
+	}{
+		{
+			name:      "trusted proxy uses forwarded address",
+			trust:     true,
+			proxies:   []string{"127.0.0.1"},
+			forwarded: "203.0.113.9",
+			want:      "203.0.113.9",
+		},
+		{
+			name:      "untrusted peer cannot spoof forwarded address",
+			trust:     true,
+			proxies:   []string{"192.0.2.1"},
+			forwarded: "203.0.113.9",
+			want:      "127.0.0.1",
+		},
+		{
+			name:      "trust disabled ignores forwarded address",
+			trust:     false,
+			forwarded: "203.0.113.9",
+			want:      "127.0.0.1",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			request, err := http.NewRequest(http.MethodGet, start(t, tt.trust, tt.proxies)+"/ip", nil)
+			if err != nil {
+				t.Fatalf("build request: %v", err)
+			}
+			request.Header.Set("X-Forwarded-For", tt.forwarded)
+			resp, err := client.Do(request)
+			if err != nil {
+				t.Fatalf("request: %v", err)
+			}
+			defer closeResponse(t, resp.Body)
+			body, err := io.ReadAll(resp.Body)
+			if err != nil {
+				t.Fatalf("read body: %v", err)
+			}
+			if got := string(body); got != tt.want {
+				t.Errorf("c.IP() = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }

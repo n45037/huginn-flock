@@ -238,6 +238,9 @@ search and from health claims.
 - `FLOCK_METRICS_ADDRESS` is empty by default (metrics disabled). When set, the
   process serves Prometheus metrics on a separate listener; the public API never
   exposes `/metrics`. Bind it to a private interface or firewall it.
+- Proxy-header trust is off by default. `FLOCK_TRUST_PROXY=true` with an
+  explicit `FLOCK_TRUSTED_PROXIES` IP/CIDR allowlist lets only those peers
+  supply `X-Forwarded-For`; other peers keep their direct source address.
 - `/healthz` is liveness; `/readyz` pings PostgreSQL and returns 503 on failure.
 - `migrate` applies embedded SQL under a PostgreSQL advisory lock and records a
   SHA-256 checksum for each applied file in `schema_migrations`. Editing an

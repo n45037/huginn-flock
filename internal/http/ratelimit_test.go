@@ -18,6 +18,7 @@ package http
 
 import (
 	"net/http"
+	"strconv"
 	"testing"
 	"time"
 
@@ -152,6 +153,17 @@ func TestSearchRateLimited(t *testing.T) {
 	if first.StatusCode != http.StatusOK {
 		t.Fatalf("first status = %d, want 200", first.StatusCode)
 	}
+	if got := first.Header.Get("X-RateLimit-Limit"); got != "1" {
+		t.Errorf("X-RateLimit-Limit = %q, want 1", got)
+	}
+	if got := first.Header.Get("X-RateLimit-Remaining"); got != "0" {
+		t.Errorf("X-RateLimit-Remaining = %q, want 0", got)
+	}
+	if reset := first.Header.Get("X-RateLimit-Reset"); reset == "" {
+		t.Error("X-RateLimit-Reset is empty")
+	} else if _, err := strconv.ParseInt(reset, 10, 64); err != nil {
+		t.Errorf("X-RateLimit-Reset = %q: %v", reset, err)
+	}
 
 	second, err := app.Test(adminRequest(http.MethodGet, "/api/v1/nests", "", ""))
 	if err != nil {
@@ -160,6 +172,12 @@ func TestSearchRateLimited(t *testing.T) {
 	defer closeResponse(t, second.Body)
 	if second.StatusCode != http.StatusTooManyRequests {
 		t.Fatalf("second status = %d, want 429", second.StatusCode)
+	}
+	if got := second.Header.Get("X-RateLimit-Remaining"); got != "0" {
+		t.Errorf("second X-RateLimit-Remaining = %q, want 0", got)
+	}
+	if got := second.Header.Get("Retry-After"); got == "" {
+		t.Error("second Retry-After is empty")
 	}
 }
 

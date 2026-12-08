@@ -47,7 +47,7 @@ Read first: `AGENTS.md`, `docs/PLAN.md`, `docs/PROGRESS.md`,
   covering expected index use, query shapes, load-test method, and the
   single-process rate-limit caveat. Do not change the search contract.
 
-- [ ] **Task 4 — Security headers, trusted proxies, and rate-limit headers.**
+- [x] **Task 4 — Security headers, trusted proxies, and rate-limit headers.**
   Add a security-header middleware (`X-Content-Type-Options: nosniff`,
   `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and a JSON-safe
   `Content-Security-Policy`). Add optional trusted-proxy configuration

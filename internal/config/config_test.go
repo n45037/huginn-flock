@@ -337,6 +337,24 @@ func TestValidate(t *testing.T) {
 			want:   "allow_loopback_http",
 		},
 		{
+			name:   "trust proxy without allowlist",
+			mutate: func(c *Config) { c.TrustProxy = true },
+			want:   "trust_proxy",
+		},
+		{
+			name:   "trusted proxies without trust proxy",
+			mutate: func(c *Config) { c.TrustedProxies = []string{"127.0.0.1"} },
+			want:   "trusted_proxies",
+		},
+		{
+			name: "invalid trusted proxy",
+			mutate: func(c *Config) {
+				c.TrustProxy = true
+				c.TrustedProxies = []string{"not-an-ip"}
+			},
+			want: "trusted_proxies",
+		},
+		{
 			name:   "health check interval too short",
 			mutate: func(c *Config) { c.HealthCheckInterval = Duration(time.Millisecond) },
 			want:   "health_check_interval",
@@ -454,5 +472,15 @@ func TestMetricsAddress(t *testing.T) {
 		if err := cfg.Validate(); err != nil {
 			t.Errorf("metrics address %q: %v", address, err)
 		}
+	}
+}
+
+func TestTrustedProxies(t *testing.T) {
+	valid := Defaults()
+	valid.DatabaseURL = "postgres://flock/flock"
+	valid.TrustProxy = true
+	valid.TrustedProxies = []string{"127.0.0.1", "10.0.0.0/8", "::1"}
+	if err := valid.Validate(); err != nil {
+		t.Fatalf("Validate: %v", err)
 	}
 }

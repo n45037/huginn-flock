@@ -158,6 +158,11 @@ Requirements:
   the protocol does not define. Browser-based tooling should use a same-origin
   proxy. If a browser client becomes a requirement, allowlist explicit origins
   at the reverse proxy or application layer instead of adding `*`.
+- Source-based rate limits use the direct peer by default. If a reverse proxy
+  overwrites `X-Forwarded-For`, set `FLOCK_TRUST_PROXY=true` and list the exact
+  proxy IPs/CIDRs in `FLOCK_TRUSTED_PROXIES` (comma-separated). Never enable
+  trust for a broad private range unless every address in it is a proxy. The
+  flock ignores forwarding headers from peers outside the allowlist.
 
 ## Operations
 
@@ -195,6 +200,12 @@ Requirements:
   success and failure counts, and average latency. Per-nest failures log the
   nest ID, new status, failure count, and fetch error. No tokens or request
   bodies are logged.
+- Security headers: every response carries `X-Content-Type-Options: nosniff`,
+  `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and a JSON-safe
+  `Content-Security-Policy`.
+- Rate-limit headers: limited routes send `X-RateLimit-Limit`,
+  `X-RateLimit-Remaining`, and `X-RateLimit-Reset`; `429` also sends
+  `Retry-After`.
 - Metrics: set `FLOCK_METRICS_ADDRESS=127.0.0.1:9090` (or another private
   interface) to serve Prometheus metrics on a separate listener. The default is
   disabled. The endpoint exposes HTTP request counts/latency/in-flight, build
@@ -222,9 +233,10 @@ Requirements:
   a secret manager.
 - [ ] Keep `FLOCK_ALLOW_LOOPBACK_HTTP=false`.
 - [ ] Restrict `/api/v1/admin` to private networking and review the default
-  per-source rate limits for the expected traffic. Configure proxy-header trust
-  deliberately if the flock sits behind a reverse proxy, or limits will key on
-  the proxy address.
+  per-source rate limits for the expected traffic. If the flock sits behind a
+  reverse proxy, set `FLOCK_TRUST_PROXY=true` and an explicit
+  `FLOCK_TRUSTED_PROXIES` IP/CIDR allowlist; otherwise limits key on the proxy
+  address.
 - [ ] Run `flock migrate` as a deploy step and confirm exit status 0.
 - [ ] Confirm the migration role can create `pg_trgm` in `public`, or
   pre-create the extension before applying `0004_search`.

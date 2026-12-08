@@ -196,6 +196,8 @@ func serve(cfg config.Config, logger *slog.Logger) int {
 		Admin:               adminService,
 		RateLimits:          rateLimits,
 		Metrics:             collector,
+		TrustProxy:          cfg.TrustProxy,
+		TrustedProxies:      cfg.TrustedProxies,
 		HealthCheckInterval: cfg.HealthCheckInterval.Std(),
 		ReadTimeout:         cfg.ReadTimeout.Std(),
 		WriteTimeout:        cfg.WriteTimeout.Std(),

@@ -86,9 +86,25 @@ func New(limit int, window time.Duration, opts ...Option) *Limiter {
 	return l
 }
 
+// Decision is the result of one limiter check. Reset is the end of the active
+// fixed window; Remaining is the number of requests still allowed in it.
+type Decision struct {
+	Allowed    bool
+	Limit      int
+	Remaining  int
+	Reset      time.Time
+	RetryAfter time.Duration
+}
+
 // Allow records one request for key. When the key is over the limit it returns
 // false and the remaining time until the window resets.
 func (l *Limiter) Allow(key string) (bool, time.Duration) {
+	decision := l.Take(key)
+	return decision.Allowed, decision.RetryAfter
+}
+
+// Take records one request for key and returns the full limit decision.
+func (l *Limiter) Take(key string) Decision {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
@@ -97,11 +113,21 @@ func (l *Limiter) Allow(key string) (bool, time.Duration) {
 		elapsed := now.Sub(current.windowStart)
 		if elapsed < l.window {
 			if current.count >= l.limit {
-				return false, l.remaining(elapsed)
+				return Decision{
+					Limit:      l.limit,
+					Remaining:  0,
+					Reset:      current.windowStart.Add(l.window),
+					RetryAfter: l.remaining(elapsed),
+				}
 			}
 			current.count++
 			l.entries[key] = current
-			return true, 0
+			return Decision{
+				Allowed:   true,
+				Limit:     l.limit,
+				Remaining: l.limit - current.count,
+				Reset:     current.windowStart.Add(l.window),
+			}
 		}
 	}
 
@@ -109,7 +135,12 @@ func (l *Limiter) Allow(key string) (bool, time.Duration) {
 		l.sweepLocked(now)
 	}
 	l.entries[key] = entry{windowStart: now, count: 1}
-	return true, 0
+	return Decision{
+		Allowed:   true,
+		Limit:     l.limit,
+		Remaining: l.limit - 1,
+		Reset:     now.Add(l.window),
+	}
 }
 
 // Len reports the number of tracked keys. It is intended for diagnostics and

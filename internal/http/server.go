@@ -98,6 +98,8 @@ type Options struct {
 	Admin               Admin
 	RateLimits          RateLimits
 	Metrics             *metrics.Metrics
+	TrustProxy          bool
+	TrustedProxies      []string
 	HealthCheckInterval time.Duration
 	ReadTimeout         time.Duration
 	WriteTimeout        time.Duration
@@ -161,15 +163,20 @@ func New(opts Options) *fiber.App {
 	}
 
 	app := fiber.New(fiber.Config{
-		AppName:      opts.Name,
-		ReadTimeout:  opts.ReadTimeout,
-		WriteTimeout: opts.WriteTimeout,
-		IdleTimeout:  opts.IdleTimeout,
-		BodyLimit:    1 << 20,
-		ErrorHandler: s.errorHandler,
+		AppName:            opts.Name,
+		ReadTimeout:        opts.ReadTimeout,
+		WriteTimeout:       opts.WriteTimeout,
+		IdleTimeout:        opts.IdleTimeout,
+		BodyLimit:          1 << 20,
+		ErrorHandler:       s.errorHandler,
+		TrustProxy:         opts.TrustProxy,
+		TrustProxyConfig:   fiber.TrustProxyConfig{Proxies: opts.TrustedProxies},
+		ProxyHeader:        fiber.HeaderXForwardedFor,
+		EnableIPValidation: true,
 	})
 
 	app.Use(specVersionHeader())
+	app.Use(securityHeaders())
 	app.Use(requestid.New())
 	app.Use(requestLogger(logger))
 	app.Use(recover.New(recover.Config{

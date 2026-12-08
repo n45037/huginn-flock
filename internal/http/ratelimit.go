@@ -17,6 +17,8 @@
 package http
 
 import (
+	"strconv"
+
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/huginn/huginn-flock/internal/ratelimit"
@@ -29,12 +31,20 @@ func (s *server) limitWith(bucket *ratelimit.Limiter, key func(fiber.Ctx) string
 		if bucket == nil {
 			return c.Next()
 		}
-		allowed, retryAfter := bucket.Allow(key(c))
-		if !allowed {
-			return rateLimited(c, retryAfter)
+		decision := bucket.Take(key(c))
+		setRateLimitHeaders(c, decision)
+		if !decision.Allowed {
+			return rateLimited(c, decision.RetryAfter)
 		}
 		return c.Next()
 	}
+}
+
+func setRateLimitHeaders(c fiber.Ctx, decision ratelimit.Decision) {
+	// HTTP header names are case-insensitive; fasthttp emits X-Ratelimit-*.
+	c.Set("X-RateLimit-Limit", strconv.Itoa(decision.Limit))
+	c.Set("X-RateLimit-Remaining", strconv.Itoa(decision.Remaining))
+	c.Set("X-RateLimit-Reset", strconv.FormatInt(decision.Reset.Unix(), 10))
 }
 
 func sourceKey(prefix string) func(fiber.Ctx) string {
@@ -55,9 +65,10 @@ func (s *server) adminLimit() fiber.Handler {
 		if s.rateLimits.Admin == nil {
 			return c.Next()
 		}
-		allowed, retryAfter := s.rateLimits.Admin.Allow("admin:" + c.IP())
-		if !allowed {
-			return rateLimited(c, retryAfter)
+		decision := s.rateLimits.Admin.Take("admin:" + c.IP())
+		setRateLimitHeaders(c, decision)
+		if !decision.Allowed {
+			return rateLimited(c, decision.RetryAfter)
 		}
 		return c.Next()
 	}
