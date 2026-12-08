@@ -67,13 +67,23 @@ sha256_file() {
 }
 
 tag=$(git -C "$protocol_repo" describe --tags --exact-match 2>/dev/null || true)
+if [ -z "$tag" ]; then
+    echo "sync-spec: $protocol_repo is not at an exact version tag" >&2
+    echo "sync-spec: check out the release tag before vendoring" >&2
+    exit 1
+fi
 commit=$(git -C "$protocol_repo" rev-parse HEAD)
-content_commit=$(git -C "$protocol_repo" rev-list -n1 "$tag" 2>/dev/null || true)
+content_commit=$(git -C "$protocol_repo" rev-list -n1 "$tag" -- \
+    SPEC_VERSION CHANGELOG.md LICENSE openapi asyncapi schemas fixtures docs \
+    ':(exclude)docs/PLAN.md' ':(exclude)docs/PROGRESS.md')
+if [ -z "$content_commit" ]; then
+    content_commit=$commit
+fi
 
 rm -rf "$repo_root/spec"
 mkdir -p "$repo_root/spec"
 cp -R "$snapshot/." "$repo_root/spec/"
-cp "$version" "$repo_root/SPEC_VERSION"
+cp "$protocol_repo/SPEC_VERSION" "$repo_root/SPEC_VERSION"
 
 manifest_hash=$(sha256_file "$repo_root/spec/manifest.json")
 

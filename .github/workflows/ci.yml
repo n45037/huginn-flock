@@ -44,3 +44,24 @@ jobs:
 
       - name: Integration tests
         run: make test-integration
+
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/checkout@v4
+        with:
+          repository: n45037/huginn-protocol
+          ref: spec-v1.0.0-rc.1
+          path: protocol
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install protocol tooling
+        run: cd protocol && npm ci
+
+      - name: Contract check
+        run: node protocol/scripts/contract-check.mjs --spec spec

@@ -127,18 +127,22 @@ func TestReadyz(t *testing.T) {
 				t.Fatalf("status = %d, want %d", resp.StatusCode, tt.wantStatus)
 			}
 
-			var body struct {
-				Status string `json:"status"`
+			if tt.wantStatus == fiber.StatusOK {
+				var body struct {
+					Status string `json:"status"`
+				}
+				if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+					t.Fatalf("decode: %v", err)
+				}
+				if body.Status != "ready" {
+					t.Errorf("status = %q, want ready", body.Status)
+				}
+				return
 			}
-			if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
-				t.Fatalf("decode: %v", err)
-			}
-			wantBody := "ready"
-			if tt.wantStatus != fiber.StatusOK {
-				wantBody = "unavailable"
-			}
-			if body.Status != wantBody {
-				t.Errorf("status = %q, want %q", body.Status, wantBody)
+
+			detail := decodeEnvelope(t, resp.Body)
+			if detail.Code != "unavailable" {
+				t.Errorf("code = %q, want unavailable", detail.Code)
 			}
 		})
 	}

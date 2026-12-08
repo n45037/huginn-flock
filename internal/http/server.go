@@ -29,7 +29,18 @@ import (
 	"github.com/gofiber/fiber/v3/middleware/requestid"
 
 	"github.com/huginn/huginn-flock/internal/protocol"
+	"github.com/huginn/huginn-flock/internal/registry"
+	"github.com/huginn/huginn-flock/internal/store"
 )
+
+// Registry is the signed registration surface the HTTP layer needs.
+type Registry interface {
+	IssueChallenge(ctx context.Context, req registry.ChallengeRequest) (*registry.ChallengeResponse, error)
+	Register(ctx context.Context, action registry.SignedAction) (*store.Nest, error)
+	Update(ctx context.Context, pathNestID string, action registry.SignedAction) (*store.Nest, error)
+	Delete(ctx context.Context, pathNestID string, action registry.SignedAction) error
+	RetryAfter() time.Duration
+}
 
 // APIVersion is the version of the public flock API served by this binary.
 const APIVersion = protocol.APIVersion
@@ -52,6 +63,7 @@ type Options struct {
 	Version             string
 	Logger              *slog.Logger
 	Store               Pinger
+	Registry            Registry
 	HealthCheckInterval time.Duration
 	ReadTimeout         time.Duration
 	WriteTimeout        time.Duration
@@ -66,6 +78,7 @@ type server struct {
 	version             string
 	logger              *slog.Logger
 	store               Pinger
+	registry            Registry
 	healthCheckInterval time.Duration
 	readyTimeout        time.Duration
 }
@@ -100,6 +113,7 @@ func New(opts Options) *fiber.App {
 		version:             version,
 		logger:              logger,
 		store:               opts.Store,
+		registry:            opts.Registry,
 		healthCheckInterval: healthCheckInterval,
 		readyTimeout:        readyTimeout,
 	}
@@ -131,6 +145,11 @@ func New(opts Options) *fiber.App {
 	app.Get("/readyz", s.readyz)
 	app.Get("/.well-known/huginn-flock.json", s.wellKnown)
 
+	app.Post("/api/v1/challenges", s.createChallenge)
+	app.Post("/api/v1/nests", s.registerNest)
+	app.Put("/api/v1/nests/:nest_id", s.updateNest)
+	app.Delete("/api/v1/nests/:nest_id", s.deleteNest)
+
 	return app
 }
 
@@ -144,7 +163,7 @@ func (s *server) healthz(c fiber.Ctx) error {
 
 func (s *server) readyz(c fiber.Ctx) error {
 	if s.store == nil {
-		return c.Status(fiber.StatusServiceUnavailable).JSON(statusResponse{Status: "unavailable"})
+		return NewAPIError(fiber.StatusServiceUnavailable, CodeUnavailable, "The flock is temporarily unavailable.")
 	}
 
 	ctx, cancel := context.WithTimeout(c.Context(), s.readyTimeout)
@@ -155,7 +174,7 @@ func (s *server) readyz(c fiber.Ctx) error {
 			"request_id", requestIDFromContext(c),
 			"error", err,
 		)
-		return c.Status(fiber.StatusServiceUnavailable).JSON(statusResponse{Status: "unavailable"})
+		return NewAPIError(fiber.StatusServiceUnavailable, CodeUnavailable, "The flock is temporarily unavailable.")
 	}
 	return c.JSON(statusResponse{Status: "ready"})
 }

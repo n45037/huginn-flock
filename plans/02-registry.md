@@ -1,6 +1,6 @@
 # F02 — Registry
 
-Status: in progress
+Status: complete
 Goal: vendor the `huginn-protocol` `1.0.0-rc.1` snapshot, adopt the RC flock
 well-known document and shared error envelope, and implement canonical nest
 URLs, the SSRF-safe well-known client, single-use challenge issuance, signed
@@ -55,7 +55,7 @@ inside `spec/`, this file.
   leaves the previous listing unchanged, delete is idempotent, and a delisted
   record cannot be owner-deleted or re-registered.
 
-- [ ] **Task 5 — HTTP API, tests, and hand-off.** Wire
+- [x] **Task 5 — HTTP API, tests, and hand-off.** Wire
   `POST /api/v1/challenges`, `POST /api/v1/nests`, `PUT /api/v1/nests/{nest_id}`,
   and `DELETE /api/v1/nests/{nest_id}` with JSON/content-type validation and the
   shared error codes. Add unit and handler tests for signature failures,

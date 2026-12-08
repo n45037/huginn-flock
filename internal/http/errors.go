@@ -18,12 +18,15 @@ package http
 
 import (
 	"errors"
+	"mime"
 	"net/http"
 
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/huginn/huginn-flock/internal/protocol"
 )
+
+const maxJSONBody = 64 << 10
 
 // Stable REST error codes from the protocol error catalog.
 const (
@@ -55,6 +58,32 @@ type APIError struct {
 
 func (e *APIError) Error() string {
 	return e.Code + ": " + e.Message
+}
+
+// NewAPIError builds an error with no details.
+func NewAPIError(status int, code, message string) *APIError {
+	return &APIError{Status: status, Code: code, Message: message}
+}
+
+// WithDetail returns a copy carrying one detail key.
+func (e *APIError) WithDetail(key string, value any) *APIError {
+	clone := *e
+	clone.Details = map[string]any{key: value}
+	return &clone
+}
+
+func invalidRequest(field, reason string) *APIError {
+	err := NewAPIError(http.StatusBadRequest, CodeInvalidRequest, "The request body is invalid.")
+	if field != "" {
+		err = err.WithDetail("field", field)
+	}
+	if reason != "" {
+		if err.Details == nil {
+			err.Details = map[string]any{}
+		}
+		err.Details["reason"] = reason
+	}
+	return err
 }
 
 // errorEnvelope is the single error response shape.
@@ -153,6 +182,30 @@ func (s *server) errorHandler(c fiber.Ctx, err error) error {
 			RequestID: requestIDFromContext(c),
 		},
 	})
+}
+
+// decodeJSON enforces the protocol JSON content type and size limit before
+// decoding a request body.
+func decodeJSON(c fiber.Ctx, dst any) error {
+	contentType := c.Get(fiber.HeaderContentType)
+	mediaType, _, err := mime.ParseMediaType(contentType)
+	if err != nil || mediaType != "application/json" {
+		e := NewAPIError(http.StatusUnsupportedMediaType, CodeUnsupportedMediaType, "The request content type must be application/json.")
+		e.Details = map[string]any{"accepted": []string{"application/json"}}
+		return e
+	}
+	if len(c.Body()) > maxJSONBody {
+		e := NewAPIError(http.StatusRequestEntityTooLarge, CodePayloadTooLarge, "The request body is too large.")
+		e.Details = map[string]any{"max_bytes": maxJSONBody}
+		return e
+	}
+	if len(c.Body()) == 0 {
+		return invalidRequest("", "the request body is required")
+	}
+	if err := c.Bind().Body(dst); err != nil {
+		return invalidRequest("", "the request body is not valid JSON")
+	}
+	return nil
 }
 
 // specVersionHeader is applied to every response, including errors.

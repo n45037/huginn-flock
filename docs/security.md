@@ -9,6 +9,7 @@ security invariants; later chunks add the controls they describe.
 - An attacker registers a listing that points at internal infrastructure
   (SSRF), impersonates another nest, or poisons search results.
 - An attacker replays a captured registration/update/delete payload.
+- An attacker tries to hijack an existing listing by changing its URL or key.
 - An attacker floods registration, reports, or search.
 - An operator leaks secrets through config, logs, or committed files.
 - A compromised peer flock injects listings through federation.
@@ -19,35 +20,55 @@ Non-goals: protecting message content, end-user accounts, or nest private data
 ## Registrations and ownership
 
 - Verify Ed25519 signatures over the exact documented canonical bytes before
-  any database write.
-- Bind challenges to a single use and a short expiry; store only a hash.
-- Fetch the nest's well-known document to prove control of the URL and compare
-  `nest_id`, public key, and URL.
-- Reject a second public key for an existing `nest_id`.
-- URL changes require a fresh signed update and a fresh well-known check.
-- Reject conflicts where a URL is already owned by another `nest_id`.
+  any listing write.
+- Bind challenges to one action, nest ID, and canonical URL; store only a
+  SHA-256 hash and consume the challenge after the signature verifies.
+- Reject a non-canonical URL instead of rewriting it. The signature covers the
+  submitted bytes.
+- Fetch `{url}/.well-known/huginn` and compare `nest.id`, `nest.public_url`,
+  and `public_key` with the signed action.
+- Registration conflicts when the nest ID or an active URL already exists,
+  including a delisted record for the same nest ID.
+- Key rotation happens in place: the new key must be served from the existing
+  URL and sign the update. Changing the URL requires the current listing key,
+  so a document that reuses a victim's nest ID cannot move the listing. A URL
+  and key cannot change in one action.
+- Delete has no well-known fetch. The signed `public_key` must equal the stored
+  listing key, and a delisted record cannot be owner-deleted.
+- A delisted record is hidden from public list/detail, cannot be
+  re-registered, and only an admin may relist it.
 
 ## SSRF policy for outbound fetches
 
 All nest well-known fetches and health checks use one central safe client:
 
-- HTTPS only; no plain HTTP.
+- HTTPS only; plain HTTP only for loopback hosts with the explicit
+  development-only `allow_loopback_http` flag.
 - Resolve DNS and reject loopback, private, link-local, multicast, unspecified,
-  and cloud metadata addresses (IPv4 and IPv6).
-- Re-check the resolved address at dial time to prevent DNS rebinding.
-- Do not follow redirects to private ranges; cap redirect count.
-- Cap response size, connection time, and total time.
+  documentation, benchmark, shared, transition, and cloud metadata addresses,
+  including IPv4-mapped IPv6.
+- Dial a validated address rather than the hostname, and re-check every
+  redirect to prevent DNS rebinding.
+- Follow at most two redirects; reject any redirect to a non-public address or
+  a disallowed scheme.
+- Cap the total fetch at 5 seconds and the body at 64 KiB.
+- Require a JSON content type and never download icons, embeds, attachments, or
+  any resource other than the well-known document.
+- Disable proxies and cookies; never forward client headers.
 - Never return raw fetch errors or bodies to untrusted callers.
-- Never proxy media, GIF provider traffic, or arbitrary user URLs.
 
 ## Replay and input handling
 
-- Challenges are single-use, expiring, and hashed at rest.
-- Enforce a bounded timestamp window on signed payloads.
-- Validate URL scheme, host, length, tags, and text fields before writes.
+- Challenges are 32 random bytes, single-use, expiring after 300 seconds, and
+  hashed at rest.
+- Enforce a 300-second window on the signed timestamp.
+- Bound live challenges per nest.
+- Validate URL scheme, host, length, tags, versions, limits, features, and text
+  fields before writes.
 - Search queries are parameterized; user input is never concatenated into SQL.
 - Responses ignore unknown optional fields where safe; API v1 is
   additive-only.
+- Request bodies are limited to 64 KiB for the JSON API.
 
 ## Admin and moderation (F05)
 
@@ -59,17 +80,18 @@ All nest well-known fetches and health checks use one central safe client:
 
 ## Rate limiting
 
-Registration, updates, reports, admin auth, and search are rate-limited. Limits
-are applied per source and per nest key where appropriate, with documented
-`429` responses. Health checks are scheduled and capped, never triggered ad hoc
-by anonymous callers.
+Challenge issuance is bounded per nest today. Per-source and per-URL rate
+limits for registration, updates, reports, admin auth, and search are added in
+F05, with documented `429` responses. Health checks are scheduled and capped,
+never triggered ad hoc by anonymous callers.
 
 ## Secrets and logging
 
 - Never commit tokens, database dumps, `.env`, `flock.toml`, or private keys.
 - The database URL is read from the environment or a secret manager and is
   never logged, including on connection failure.
-- Logs never include tokens, signatures, full request bodies, or query strings.
+- Logs never include tokens, signatures, challenge values, full request bodies,
+  or query strings.
 - Request logs include request ID, method, path, status, duration, and IP; the
   request ID is returned to clients for correlation.
 - Admin tokens, if configured, live only in hashed form.
@@ -77,6 +99,9 @@ by anonymous callers.
 ## Transport and deployment
 
 - Terminate TLS at a reverse proxy; the public surface is HTTPS only.
+- Set `FLOCK_PUBLIC_URL` to the canonical HTTPS URL in production.
+- Never enable `FLOCK_ALLOW_LOOPBACK_HTTP` in production; config validation
+  rejects it when `FLOCK_ENV=production`.
 - Restrict PostgreSQL and admin routes to private networks.
 - Run the container as a non-root user (the image does).
 - Back up before destructive migrations; encrypt and expire dumps.

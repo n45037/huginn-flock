@@ -1,6 +1,6 @@
 # PLAN.md — Huginn Flock
 
-Status: F01 foundation complete
+Status: F02 registry complete
 Updated: 2026-12-08
 Repository: `huginn-flock`
 
@@ -87,11 +87,11 @@ HTTP request -> middleware (request ID, rate limit, admin auth)
 
 ## 5. Data model
 
-- `nests` — nest_id, url, name, description, icon_url, public_key, api_versions, gateway_versions, features, member_count, last_seen, status, created_at, updated_at.
+- `nests` — nest_id, canonical url, name, nullable description, nullable icon_url, spec_version, public_key, api_versions, api_base_url, gateway_versions, gateway_url, features (JSONB boolean map), limits, software, tags via `nest_tags`, status (`listed`/`unreachable`/`delisted`), verified_at, last_seen_at, created_at, updated_at, consecutive_failures, last_error.
 - `nest_tags` — nest_id, tag.
-- `registration_challenges` — id, nest_id, challenge_hash, expires_at, used_at.
-- `reports` — id, nest_id, reason, details, reporter_hash, status, created_at.
-- `admin_audit` — id, actor, action, target, metadata, created_at.
+- `registration_challenges` — id, nest_id, action, canonical url, challenge_hash, expires_at, used_at, created_at.
+- `reports` — id, nest_id, reason, details, reporter_hash, status, created_at (F05).
+- `admin_audit` — id, actor, action, target, metadata, created_at (F05).
 - `peers` — id, url, enabled, last_sync_at, last_error (federation, later).
 - `peer_listings` — peer_id, nest_id, payload, fetched_at (federation, later).
 
@@ -106,13 +106,13 @@ Rules:
 ## 6. Registration and ownership proof
 
 1. A nest fetches `/.well-known/huginn-flock.json` from the flock.
-2. The nest requests a challenge for its `nest_id` and public key.
-3. The flock issues a single-use challenge with a short expiry.
-4. The nest signs a canonical payload containing `nest_id`, `url`, metadata, versions, features, tags, the challenge, and a timestamp.
-5. The flock verifies the signature over the exact documented bytes.
-6. The flock fetches the nest's `/.well-known/huginn-nest.json` through the SSRF-safe client and checks `nest_id`, public key, and URL match.
-7. The flock upserts the listing.
-8. Updates and deletes use the same signed challenge flow.
+2. The nest requests a challenge bound to its `nest_id`, the action, and the canonical `url`.
+3. The flock issues a single-use 300-second challenge and stores only its hash.
+4. The nest signs `huginn-flock-v1\n{action}\n{nest_id}\n{url}\n{challenge}\n{timestamp}` with its Ed25519 key.
+5. The flock verifies the signature over the exact documented bytes, then consumes the challenge.
+6. The flock fetches the nest's `/.well-known/huginn` through the SSRF-safe client and checks `nest.id`, `nest.public_url`, and `public_key` match.
+7. The flock creates or replaces the listing snapshot. Registration failures create no record; update failures leave the previous listing unchanged.
+8. Updates and deletes use the same signed challenge flow. Key rotation happens in place; a URL change requires the current listing key.
 
 Conflicts:
 
@@ -123,9 +123,9 @@ Conflicts:
 ## 7. Health checking
 
 - Worker pool with a ticker and per-nest schedule.
-- Fetch the nest well-known with timeout, size cap, and backoff.
-- Status transitions: `unknown` → `online` → `degraded` → `offline`.
-- Track `last_seen`, consecutive failures, and last error.
+- Fetch the nest well-known through the SSRF-safe client with timeout, size cap, and backoff.
+- Status transitions: `listed` → `unreachable` after three consecutive failures; one success returns it to `listed`. `delisted` is never changed by a health check.
+- Track `last_seen_at`, `verified_at`, consecutive failures, and last error.
 - Metrics for checks, failures, latency, and queue depth.
 - Admin trigger for an immediate re-check.
 - A failed check never deletes a listing automatically; it only changes status.
@@ -133,7 +133,7 @@ Conflicts:
 ## 8. Search
 
 - PostgreSQL full-text search plus trigram indexes for names and descriptions.
-- Filters: `q`, `tag`, `feature`, `api_version`, `status`.
+- Filters: `q`, `tag`, `feature`, `api_version`; public results include `listed` and `unreachable` and exclude `delisted`.
 - Cursor pagination, stable ordering, and total counts where cheap.
 - Ranking: exact name match, prefix, FTS rank, health, member count, freshness.
 - Empty states and a seed script with sample nests.
@@ -165,7 +165,7 @@ Conflicts:
 | Milestone | Outcome |
 |---|---|
 | M0 Foundations | F01: Fiber app, PostgreSQL, health, Docker, CI |
-| M1 Registry | F02: signed registration and ownership proof |
+| M1 Registry | F02: RC snapshot, signed registration, ownership proof |
 | M2 Discovery | F03–F04: health checker and search |
 | M3 Operations | F05–F06: admin/moderation and client integration |
 | M4 Federation | F07: optional peer ingestion |
@@ -176,7 +176,7 @@ Conflicts:
 | Chunk | Status | File |
 |---|---|---|
 | F01 Foundation | complete | `plans/01-foundation.md` |
-| F02 Registry | not started | `plans/02-registry.md` (not materialized) |
+| F02 Registry | complete | `plans/02-registry.md` |
 | F03 Health checker | not started | `plans/03-health.md` (not materialized) |
 | F04 Search | not started | `plans/04-search.md` (not materialized) |
 | F05 Admin and moderation | not started | `plans/05-admin-moderation.md` (not materialized) |
@@ -215,20 +215,25 @@ Rules:
 
 ## 15. Decisions and ADRs
 
-Create ADRs in `docs/adr/` for:
+ADRs in `docs/adr/`:
 
-- PostgreSQL 18 and the pgx/migration boundary.
-- Signed registration and canonical payload encoding.
-- SSRF policy and the safe HTTP client.
-- Health-check schedule, backoff, and status model.
-- Search ranking and indexing.
-- Federation rules and conflict resolution.
-- Admin authentication and audit logging.
+- ADR-0001: PostgreSQL 18 and the pgx/migration boundary.
+- ADR-0002: Signed registration and canonical payload bytes.
+- ADR-0003: SSRF policy and the safe well-known client.
+
+Still to write with their chunks: health schedule/status, search ranking and
+indexing, federation conflict rules, and admin authentication/audit.
 
 ## 16. Current state
 
 - F01 foundation is complete: Fiber app, PostgreSQL 18, migrations, meta endpoints, Docker, CI, and docs.
+- F02 registry is complete: the `1.0.0-rc.1` snapshot is vendored, the RC
+  well-known document and error envelope are live, canonical URLs and the
+  SSRF-safe client are implemented, and signed challenge/register/update/delete
+  work against PostgreSQL.
 - Git repository is initialized with local commits; no remote yet.
-- `spec/` is a placeholder and `SPEC_VERSION` is `unreleased`; the protocol snapshot lands when `huginn-protocol` P01 publishes one.
-- Only `plans/01-foundation.md` is materialized.
-- Start at F02: materialize `plans/02-registry.md` before coding.
+- `spec/` is the full `huginn-protocol` `1.0.0-rc.1` snapshot; `SPEC_VERSION` is
+  `1.0.0-rc.1`.
+- `plans/01-foundation.md` and `plans/02-registry.md` are materialized and
+  complete.
+- Start at F03: materialize `plans/03-health.md` before coding.

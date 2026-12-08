@@ -19,6 +19,12 @@ Compose starts PostgreSQL, runs the one-shot `migrate` service, then starts
 PostgreSQL. Data lives in the `flock-pgdata` volume. The default credentials in
 `.env.example` are development-only.
 
+Set `FLOCK_PUBLIC_URL` to the canonical URL clients use for this flock; it is
+advertised in `/.well-known/huginn-flock.json` and forms the API base URL. Set
+`FLOCK_DESCRIPTION` and `FLOCK_HEALTH_CHECK_INTERVAL` if the defaults do not
+fit. `FLOCK_ALLOW_LOOPBACK_HTTP` must stay `false` outside local development:
+it permits SSRF-policy exceptions for loopback nests.
+
 Without Docker:
 
 ```bash
@@ -34,6 +40,10 @@ go run ./cmd/flock serve
   server never migrates automatically.
 - The migrator takes a PostgreSQL advisory lock, so concurrent deploys are
   safe: one replica applies, the rest no-op.
+- `0002_registry` reshapes the F01 placeholder tables into the RC listing
+  model. F01 exposed no write endpoints, so the tables are expected to be
+  empty; the migration still converts any accidental rows. Back up first, as
+  with any schema change.
 - Never edit an applied migration; add a new file. Restoring a backup is the
   rollback path.
 - Back up before any destructive migration:
@@ -66,11 +76,14 @@ flock.example.com {
 Requirements:
 
 - HTTPS only for the public listener; redirect plain HTTP to HTTPS at the proxy.
+- Set `FLOCK_PUBLIC_URL=https://flock.example.com` so the well-known document
+  and API base URL match the proxy host.
 - Set request and response size limits at the proxy as well as in the app.
 - Do not expose PostgreSQL or the admin surface beyond private networking.
 - The flock does not need client certificates for public discovery routes.
-- Later chunks add SSRF-safe outbound checks; those must never be routed
-  through a proxy that can reach private ranges.
+- Outbound well-known fetches use the in-process SSRF-safe client with proxies
+  disabled. Keep `FLOCK_ALLOW_LOOPBACK_HTTP=false` so the client cannot reach
+  loopback or private addresses.
 
 ## Operations
 
@@ -82,11 +95,18 @@ Requirements:
 - Backups: nightly `pg_dump` plus volume snapshots; test restores regularly.
 - Configuration: TOML via `FLOCK_CONFIG`, overridden by `FLOCK_*` environment
   variables. The database URL belongs in the environment or a secret manager.
+- Protocol snapshot: `spec/` is the vendored `huginn-protocol` `1.0.0-rc.1`
+  snapshot. Do not edit it by hand; update the protocol repository and run
+  `make sync-spec`. The recorded manifest hash lives in `spec/SPEC_SOURCE`.
+- Contract check: with the protocol repository checked out beside this one, run
+  `node ../protocol/scripts/contract-check.mjs --spec spec`.
 
 ## Production checklist
 
 - [ ] Generate a unique PostgreSQL password and store it in a secret manager.
 - [ ] Set `FLOCK_ENV=production` and `FLOCK_LOG_FORMAT=json`.
+- [ ] Set `FLOCK_PUBLIC_URL` to the canonical HTTPS URL.
+- [ ] Keep `FLOCK_ALLOW_LOOPBACK_HTTP=false`.
 - [ ] Run `flock migrate` as a deploy step and confirm exit status 0.
 - [ ] Verify `pg_dump`/restore and the backup retention policy.
 - [ ] Terminate TLS at the proxy and restrict PostgreSQL to private networks.

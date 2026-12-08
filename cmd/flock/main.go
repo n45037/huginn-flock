@@ -32,7 +32,9 @@ import (
 	"github.com/huginn/huginn-flock/internal/config"
 	flockhttp "github.com/huginn/huginn-flock/internal/http"
 	"github.com/huginn/huginn-flock/internal/logging"
+	"github.com/huginn/huginn-flock/internal/registry"
 	"github.com/huginn/huginn-flock/internal/store"
+	"github.com/huginn/huginn-flock/internal/verify"
 	"github.com/huginn/huginn-flock/migrations"
 )
 
@@ -101,6 +103,17 @@ func serve(cfg config.Config, logger *slog.Logger) int {
 	}
 	defer db.Close()
 
+	verifier := verify.New(verify.Options{
+		AllowLoopbackHTTP:      cfg.AllowLoopbackHTTP,
+		AllowLoopbackAddresses: cfg.AllowLoopbackHTTP,
+		UserAgent:              "huginn-flock/" + version,
+	})
+	registryService := registry.New(registry.Options{
+		Store:             db,
+		Verifier:          verifier,
+		AllowLoopbackHTTP: cfg.AllowLoopbackHTTP,
+	})
+
 	app := flockhttp.New(flockhttp.Options{
 		Name:                cfg.Name,
 		Description:         cfg.Description,
@@ -108,6 +121,7 @@ func serve(cfg config.Config, logger *slog.Logger) int {
 		Version:             version,
 		Logger:              logger,
 		Store:               db,
+		Registry:            registryService,
 		HealthCheckInterval: cfg.HealthCheckInterval.Std(),
 		ReadTimeout:         cfg.ReadTimeout.Std(),
 		WriteTimeout:        cfg.WriteTimeout.Std(),
