@@ -26,7 +26,7 @@ this file.
   and `GetPublicNest` (404 for unknown or delisted). Add PostgreSQL integration
   tests for filters, visibility, ordering, keyset walks, and SQL injection.
 
-- [ ] **Task 2 — Search service and opaque cursors.** Add `internal/search`
+- [x] **Task 2 — Search service and opaque cursors.** Add `internal/search`
   with `Params`, `Sort`, `Page`, and a store-backed `Service`. Cursors are
   base64url JSON, bound to the endpoint, sort, and exact filter set through a
   SHA-256 fingerprint, carry the last item's sort key and `nest_id`, and expire
