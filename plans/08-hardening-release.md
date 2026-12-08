@@ -38,7 +38,7 @@ Read first: `AGENTS.md`, `docs/PLAN.md`, `docs/PROGRESS.md`,
   shell syntax checks in `make lint`. Tests cover checksum mismatch, backfill,
   and idempotent reruns. Document the backup/restore runbook.
 
-- [ ] **Task 3 — Search benchmarks, load test, and query plans.**
+- [x] **Task 3 — Search benchmarks, load test, and query plans.**
   Add PostgreSQL-backed benchmarks for the three search sorts and the main
   text/tag/feature filters, seeded through a test schema. Add a
   `scripts/load-test.sh` wrapper for `hey` with clear instructions when it is

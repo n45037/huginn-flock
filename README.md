@@ -107,6 +107,9 @@ hand-written client types should come from the pinned snapshot. The
 flock/nest/client version matrix is in
 [`docs/compatibility.md`](docs/compatibility.md).
 
+Search benchmarks, load-test guidance, and real query plans are in
+[`docs/performance.md`](docs/performance.md).
+
 Insert development demo listings with `make seed` after migrating.
 
 The health checker runs with `serve` and re-verifies every listed nest through
@@ -125,6 +128,9 @@ that in production.
 make dev        # run flock locally (run make migrate first)
 make build      # build bin/flock
 make test       # go test ./...
+make test-integration  # PostgreSQL store, health, and e2e tests
+make bench      # PostgreSQL search benchmarks (manual)
+make load-test  # hey against a running flock (URL=... optional)
 make lint       # go vet + golangci-lint
 make check      # lint + test + build
 make migrate    # apply embedded migrations

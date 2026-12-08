@@ -22,7 +22,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 GOLANGCI_LINT_VERSION ?= v2.15.0
 GOLANGCI_LINT ?= $(shell command -v golangci-lint 2>/dev/null || echo "$$($(GO) env GOPATH)/bin/golangci-lint")
 
-.PHONY: all dev build test test-integration lint check migrate seed backup restore sync-spec contract-check tools clean
+.PHONY: all dev build test test-integration bench load-test lint check migrate seed backup restore sync-spec contract-check tools clean
 
 all: check
 
@@ -39,6 +39,13 @@ test:
 test-integration:
 	@test -n "$$TEST_DATABASE_URL" || { echo "TEST_DATABASE_URL is required" >&2; exit 1; }
 	TEST_DATABASE_URL="$$TEST_DATABASE_URL" $(GO) test -count=1 ./internal/store ./internal/health ./internal/e2e
+
+bench:
+	@test -n "$$TEST_DATABASE_URL" || { echo "TEST_DATABASE_URL is required" >&2; exit 1; }
+	TEST_DATABASE_URL="$$TEST_DATABASE_URL" $(GO) test -run '^$$' -bench . -benchmem ./internal/store
+
+load-test:
+	./scripts/load-test.sh $(URL)
 
 lint:
 	$(GO) vet ./...

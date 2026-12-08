@@ -32,7 +32,7 @@ import (
 
 // newTestPool creates a disposable schema in TEST_DATABASE_URL. Tests skip
 // when the variable is unset.
-func newTestPool(t *testing.T) *pgxpool.Pool {
+func newTestPool(t testing.TB) *pgxpool.Pool {
 	t.Helper()
 	url := os.Getenv("TEST_DATABASE_URL")
 	if url == "" {
@@ -79,7 +79,7 @@ func newTestPool(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
-func migrateTestDatabase(t *testing.T, pool *pgxpool.Pool) {
+func migrateTestDatabase(t testing.TB, pool *pgxpool.Pool) {
 	t.Helper()
 	logger := slog.New(slog.NewTextHandler(testWriter{t}, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	if _, err := Migrate(context.Background(), pool, migrations.FS, logger); err != nil {
@@ -88,7 +88,7 @@ func migrateTestDatabase(t *testing.T, pool *pgxpool.Pool) {
 }
 
 type testWriter struct {
-	t *testing.T
+	t testing.TB
 }
 
 func (w testWriter) Write(p []byte) (int, error) {

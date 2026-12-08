@@ -149,7 +149,8 @@ client / nest
 - The store query is fully parameterized; `ILIKE` patterns escape `%`, `_`, and
   the escape character. The FTS configuration is `simple`, with a generated
   `search_vector`, trigram GIN indexes, a JSONB feature index, an array API
-  version index, and partial sort indexes for non-delisted rows.
+  version index, and partial sort indexes for non-delisted rows. Real query
+  plans and benchmark guidance live in `docs/performance.md`.
 
 ## Client integration
 
