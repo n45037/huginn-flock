@@ -50,6 +50,11 @@ go run ./cmd/flock serve
   with any schema change.
 - `0003_health` adds `next_check_at` and the due index. Existing listings
   become due immediately; the checker claims them in batches.
+- `0004_search` creates the trusted `pg_trgm` extension in `public`, a
+  generated `search_vector`, and the FTS, trigram, filter, and sort indexes.
+  The migration role must be allowed to create trusted extensions, or the
+  operator must pre-create `pg_trgm` in `public` before migrating. Index
+  creation can take a lock on a large existing table; schedule it accordingly.
 - Never edit an applied migration; add a new file. Restoring a backup is the
   rollback path.
 - Back up before any destructive migration:
@@ -100,6 +105,15 @@ Requirements:
   between `listed` and `unreachable`. Three consecutive failures mark a record
   unreachable; one success restores it. Failures never delete a listing, and a
   delisted record is never changed.
+- Public search: `GET /api/v1/nests` serves `listed` and `unreachable` records
+  with `q`, `tag`, `feature`, `api_version`, `sort`, `limit`, and `cursor`.
+  `GET /api/v1/nests/{nest_id}` serves one public record. Delisted records are
+  absent from both. Cursors expire after 24 hours; clients restart the walk
+  without one.
+- Development seed data: after `flock migrate`, run `make seed` (or
+  `scripts/seed-dev.sh`) with `FLOCK_DATABASE_URL` set to insert four public
+  demo listings and one delisted record. The script refuses to run with
+  `FLOCK_ENV=production`.
 - To request an immediate re-check before the admin API exists, make the record
   due and wait for the next poll:
   `UPDATE nests SET next_check_at = now() WHERE nest_id = 'nst_...';`
@@ -126,6 +140,8 @@ Requirements:
 - [ ] Set `FLOCK_PUBLIC_URL` to the canonical HTTPS URL.
 - [ ] Keep `FLOCK_ALLOW_LOOPBACK_HTTP=false`.
 - [ ] Run `flock migrate` as a deploy step and confirm exit status 0.
+- [ ] Confirm the migration role can create `pg_trgm` in `public`, or
+  pre-create the extension before applying `0004_search`.
 - [ ] Tune `FLOCK_HEALTH_CHECK_INTERVAL`, workers, and failure threshold to the
   flock size; keep the protocol default threshold of 3 unless there is a reason.
 - [ ] Verify `pg_dump`/restore and the backup retention policy.

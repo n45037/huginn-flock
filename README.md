@@ -4,10 +4,11 @@ A replaceable public discovery service for self-hosted Huginn nests.
 A flock stores only public nest metadata: signed listings, health status, and
 search. It is never in the message or media path, and anyone can run their own.
 
-**Status:** F03 health checker. The flock vendors `huginn-protocol`
+**Status:** F04 search. The flock vendors `huginn-protocol`
 `1.0.0-rc.1`, serves the RC well-known document, accepts signed register,
-update, and delete actions, and continuously health-checks listings through the
-SSRF-safe client. Search, reports, and admin moderation land in F04–F05.
+update, and delete actions, continuously health-checks listings through the
+SSRF-safe client, and serves the public search/detail API with FTS, trigram
+matching, filters, and opaque cursors. Reports and admin moderation land in F05.
 
 ## Quick start
 
@@ -33,7 +34,7 @@ Configuration can also come from TOML: copy `flock.example.toml` to
 `flock.toml` and set `FLOCK_CONFIG=flock.toml`. `FLOCK_*` environment variables
 override TOML values.
 
-## API (F02)
+## API (F02–F04)
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -42,12 +43,28 @@ override TOML values.
 | GET | `/.well-known/huginn-flock.json` | RC flock discovery document |
 | POST | `/api/v1/challenges` | Issue a 300-second, single-use challenge |
 | POST | `/api/v1/nests` | Register a signed listing |
+| GET | `/api/v1/nests` | Search public listings |
+| GET | `/api/v1/nests/{nest_id}` | Fetch one public listing |
 | PUT | `/api/v1/nests/{nest_id}` | Update a signed listing |
 | DELETE | `/api/v1/nests/{nest_id}` | Delete a signed listing (body required) |
 
 The canonical signing bytes, challenge binding, status values, and error
-envelope are defined in `spec/docs/flock.md` and `spec/docs/errors.md`. Later
-chunks add public search/detail, reports, and admin routes.
+envelope are defined in `spec/docs/flock.md` and `spec/docs/errors.md`. Public
+list and detail responses follow `spec/schemas/flock/listing*.yaml`; delisted
+records return `404`.
+
+Search accepts `q`, repeatable `tag` and `feature`, `api_version`, `sort`
+(`name`, `last_seen`, `created`), `limit` (1–100, default 50), and an opaque
+`cursor`. Repeated filters are ANDed. Cursors expire after 24 hours and are
+bound to the exact filters and sort.
+
+```bash
+curl -fsS 'localhost:8081/api/v1/nests?q=gaming&sort=last_seen&limit=10'
+curl -fsS 'localhost:8081/api/v1/nests?tag=community&feature=media&api_version=v1'
+curl -fsS 'localhost:8081/api/v1/nests/nst_01ARZ3NDEKTSV4RRFFQ69G5FAV'
+```
+
+Insert development demo listings with `make seed` after migrating.
 
 The health checker runs with `serve` and re-verifies every listed nest through
 the same SSRF-safe client. Three consecutive failures move a listing to
@@ -68,6 +85,7 @@ make test       # go test ./...
 make lint       # go vet + golangci-lint
 make check      # lint + test + build
 make migrate    # apply embedded migrations
+make seed       # insert development demo listings (never production)
 make sync-spec  # refresh the full pinned protocol snapshot
 make contract-check  # verify spec/ against the sibling protocol checkout
 make tools      # install golangci-lint
@@ -89,10 +107,12 @@ internal/health/    scheduled health checks and backoff
 internal/nesturl/   canonical nest URL validation
 internal/protocol/  pinned protocol version constants
 internal/registry/  challenge, signature, register, update, delete
+internal/search/    filters, keyset pages, opaque cursors
 internal/store/     pgx pool, migrations, queries
 internal/verify/    SSRF-safe well-known client
 internal/logging/   slog setup
 migrations/         embedded forward-only SQL
+scripts/            protocol sync and development seed helpers
 spec/               pinned huginn-protocol 1.0.0-rc.1 snapshot
 docs/               plan, progress, architecture, security, deployment, ADRs
 plans/              one chunk per session

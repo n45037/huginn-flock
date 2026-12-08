@@ -45,7 +45,7 @@ this file.
   unavailable` when search is not wired. Wire the service in `main` and add
   handler tests plus golden-fixture checks.
 
-- [ ] **Task 4 — Empty states, seed script, and documentation.** Add a
+- [x] **Task 4 — Empty states, seed script, and documentation.** Add a
   development-only seed script with sample `listed` and `unreachable` nests and
   one delisted record, plus a `make seed` target. Cover the empty list and
   empty page envelope in tests. Write ADR-0005 for indexing, keyset cursors, and

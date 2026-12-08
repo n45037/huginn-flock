@@ -72,6 +72,25 @@ All nest well-known fetches and health checks use one central safe client:
 - Failure delays back off exponentially to avoid hammering an offline nest.
   The advertised interval is the base interval, not a retry guarantee.
 
+## Public search
+
+- Every filter value is validated and passed as a query parameter; no user
+  input is concatenated into SQL. Substring patterns escape `%`, `_`, and the
+  escape character, and `q` never reaches an FTS query parser as operator
+  syntax.
+- `q` is trimmed and limited to 200 characters; tags, features, API versions,
+  sort, limit, and cursor are bounded before any query runs. Invalid UTF-8, NUL
+  bytes, duplicate scalar parameters, and unknown sort values are rejected.
+- Public list and detail queries filter `status <> 'delisted'` in SQL. Unknown
+  and delisted detail IDs return the same `404 not_found`, so the API does not
+  reveal hidden records.
+- Cursors are opaque and bound to the endpoint, sort, exact filter set, and an
+  expiry. A malformed, expired, or mismatched cursor returns
+  `400 invalid_cursor` and does not reach the store. A cursor contains only
+  public sort keys and a public nest ID.
+- Search never returns full-text parse errors, SQL errors, or database details
+  to callers; they are logged with the request ID and mapped to `500 internal`.
+
 ## Replay and input handling
 
 - Challenges are 32 random bytes, single-use, expiring after 300 seconds, and

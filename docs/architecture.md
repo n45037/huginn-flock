@@ -15,10 +15,11 @@ client / nest
      v
  flock binary (Fiber)
    |-- middleware: request ID, spec header, logging, recover, rate limits (later)
-   |-- handlers: meta, registry (F02), search (F04), reports/admin (F05)
+   |-- handlers: meta, registry (F02), public search/detail (F04), reports/admin (F05)
    |-- registry: challenge + Ed25519 ownership proof (F02)
    |-- verify: SSRF-safe well-known client (F02)
    |-- health: scheduled worker pool, transitions, metrics (F03)
+   |-- search: filters, keyset pages, opaque cursors (F04)
      |
      v
  PostgreSQL 18
@@ -39,7 +40,7 @@ client / nest
 | `internal/store` | pgx pool, migrations, listing and challenge queries |
 | `internal/verify` | SSRF-safe well-known fetching and schema validation |
 | `internal/health` | Scheduled health checks, status transitions, backoff, metrics |
-| `internal/search` | Parameterized search queries (F04) |
+| `internal/search` | Public filters, keyset pages, filter-bound cursors (F04) |
 | `internal/admin` | Admin authentication and moderation (F05) |
 | `internal/federation` | Peer ingestion (F07) |
 | `migrations` | Embedded forward-only SQL |
@@ -115,16 +116,42 @@ client / nest
 - `CheckNow` and the store trigger are the seam for the F05 admin relist
   action. There is no anonymous health-check endpoint.
 
+## Search and discovery
+
+- `GET /api/v1/nests` returns `listed` and `unreachable` records in the shared
+  `{items, page}` envelope. Delisted records are excluded in SQL, never by
+  post-filtering in the handler.
+- Filters are `q`, repeatable `tag` and `feature`, and `api_version`. Repeated
+  filters are ANDed. `q` is trimmed, limited to 200 characters, and treated as
+  literal text: full-text terms plus escaped substring matching. It does not
+  change ordering.
+- Ordering is the protocol order: `name` (case-insensitive ascending),
+  `last_seen`, or `created` (newest first), with `nest_id` ascending as the
+  tie-breaker. There is no relevance ranking in v1.
+- Pagination is keyset-based. `internal/store` returns `limit + 1` rows so
+  `internal/search` can detect a further page without a count query. Cursors
+  are opaque base64url JSON carrying the sort, a SHA-256 filter fingerprint, an
+  expiry, and the last row's sort key. They are valid for 24 hours and bound to
+  the exact filters and sort. `page.prev` is `null`; the endpoint is
+  forward-only.
+- `GET /api/v1/nests/{nest_id}` returns one public record and maps unknown and
+  delisted IDs to the same `404 not_found`.
+- The store query is fully parameterized; `ILIKE` patterns escape `%`, `_`, and
+  the escape character. The FTS configuration is `simple`, with a generated
+  `search_vector`, trigram GIN indexes, a JSONB feature index, an array API
+  version index, and partial sort indexes for non-delisted rows.
+
 ## Data model
 
 `nests` holds the RC listing snapshot keyed by `nest_id`: canonical URL, name,
 nullable description and icon, spec version, public key, API/gateway versions
 and URLs, feature flags, optional limits and software, status, observation
-timestamps, health failure counters, and `next_check_at`. `nest_tags` stores
-search tags. `registration_challenges` stores hashed, expiring, single-use
-challenges bound to action and URL. Later chunks add `reports`, `admin_audit`,
-`peers`, and `peer_listings`. Delisted nests remain for audit but are excluded
-from public search and from health claims.
+timestamps, health failure counters, and `next_check_at`. It also carries a
+generated `search_vector` and the search/filter/sort indexes added in
+`0004_search`. `nest_tags` stores search tags. `registration_challenges` stores
+hashed, expiring, single-use challenges bound to action and URL. Later chunks add
+`reports`, `admin_audit`, `peers`, and `peer_listings`. Delisted nests remain for
+audit but are excluded from public search and from health claims.
 
 ## Configuration and lifecycle
 

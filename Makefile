@@ -22,7 +22,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 GOLANGCI_LINT_VERSION ?= v2.15.0
 GOLANGCI_LINT ?= $(shell command -v golangci-lint 2>/dev/null || echo "$$($(GO) env GOPATH)/bin/golangci-lint")
 
-.PHONY: all dev build test test-integration lint check migrate sync-spec contract-check tools clean
+.PHONY: all dev build test test-integration lint check migrate seed sync-spec contract-check tools clean
 
 all: check
 
@@ -49,6 +49,9 @@ check: lint test build
 
 migrate:
 	$(GO) run ./cmd/flock migrate
+
+seed:
+	./scripts/seed-dev.sh
 
 sync-spec:
 	./scripts/sync-spec.sh
