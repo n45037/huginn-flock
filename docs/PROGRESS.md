@@ -71,7 +71,7 @@ Updated: 2026-12-08 by OpenCode (F01 foundation)
 - Added Dockerfile, compose stack (PostgreSQL 18 Alpine), env example, and deployment notes.
 - Added Makefile, golangci-lint config, GitHub Actions CI, README, architecture/security docs, ADR-0001, and the spec placeholder.
 - Verified `make check`, integration migrations against PostgreSQL 18, readiness failure/recovery, and the compose stack.
-- Commits: `504d84b` bootstrap, `2fb1160` store/migrations, `94f9456` endpoint tests, `3da637b` packaging, plus the F01 tooling commit.
+- Commits: `504d84b` bootstrap, `2fb1160` store/migrations, `94f9456` endpoint tests, `3da637b` packaging, `e42e761` tooling/CI/docs.
 
 ### 2026-12-08 — bootstrap docs
 - Wrote `AGENTS.md`, `docs/PLAN.md`, `docs/PROGRESS.md`, and `plans/01-foundation.md`.
