@@ -133,8 +133,8 @@ docker compose up -d postgres   # database only
 ```
 
 `make test-integration` runs the PostgreSQL store and health integration tests
-and requires `TEST_DATABASE_URL` (each test creates and drops a temporary
-schema).
+plus the end-to-end register → search → fetch client flow, and requires
+`TEST_DATABASE_URL` (each test creates and drops a temporary schema).
 
 ## Repository layout
 
@@ -142,6 +142,7 @@ schema).
 cmd/flock/          CLI: serve, migrate, version
 internal/admin/     operator auth, moderation, reports, admin cursors
 internal/config/    TOML + FLOCK_* config
+internal/e2e/       end-to-end client flow integration tests
 internal/http/      Fiber routes, middleware, handlers
 internal/id/        ULID generation and validation
 internal/health/    scheduled health checks and backoff

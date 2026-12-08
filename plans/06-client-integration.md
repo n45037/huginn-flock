@@ -44,7 +44,7 @@ Read first: `AGENTS.md`, `docs/PLAN.md`, `docs/PROGRESS.md`,
   decision and the reverse-proxy/same-origin workaround for browser tooling in
   `docs/client-api.md` and `docs/deployment.md`.
 
-- [ ] **Task 3 — End-to-end register → search → fetch test.**
+- [x] **Task 3 — End-to-end register → search → fetch test.**
   Add `internal/e2e` integration tests that use a disposable PostgreSQL schema,
   the real store, the real SSRF-safe verifier with loopback HTTP enabled, the
   real registry and search services, and the real Fiber app. Start a fake nest
