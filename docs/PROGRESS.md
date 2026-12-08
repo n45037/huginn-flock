@@ -1,313 +1,144 @@
 # PROGRESS.md — Huginn Flock
 
-Updated: 2026-12-08 by OpenCode (F05 admin and moderation)
+Updated: 2026-12-08 by OpenCode (F06 client integration)
 
 ## Hand-off
 
-- **Last session:** 2026-12-08 — implemented F05 admin and moderation end to
-  end and verified it against PostgreSQL and live HTTP.
-- **Current chunk:** F05 — Admin and moderation. **Status: complete.** Do not
-  start F06 in this session.
-- **Next chunk:** F06 — Client integration. `plans/06-client-integration.md` is
-  **not materialized**; materialize it from the master plan before coding.
-  F06 owns publishing the OpenAPI/examples, any CORS/health needs for the
-  native client, an end-to-end register → search → fetch flow, and a
-  compatibility matrix with nest versions.
+- **Last session:** 2026-12-08 — completed F06 client integration: published
+  the client API guide and examples, recorded the no-CORS/native-client
+  decision, hardened and tested the public discovery surface, added a real
+  register → search → detail end-to-end test, and wrote the compatibility
+  matrix.
+- **Current chunk:** F06 — Client integration. **Status: complete.** Do not
+  start F07 in this session.
+- **Next chunk:** F07 — Federation. `plans/07-federation.md` is **not
+  materialized**; materialize it from the master plan before coding. F07 owns
+  the opt-in peer table, peer ingestion and dedupe by `nest_id`, attribution and
+  freshness rules, admin controls, and peer-down/duplicate/stale tests.
 - **Build/test:** green.
   - `make check` passes (go vet, golangci-lint v2.15.0 with 0 issues,
     `go test ./...`, build).
   - `TEST_DATABASE_URL=... make test-integration` passes against PostgreSQL 18
-    (`internal/store` and `internal/health`).
+    (`internal/store`, `internal/health`, and `internal/e2e`).
   - `TEST_DATABASE_URL=... go test -race -count=1 ./...` passes.
   - Contract check passes:
     `node ../protocol/scripts/contract-check.mjs --spec spec` →
     spec `1.0.0-rc.1`, 99 golden, 94 invalid, 93 schemas, manifest verified.
-  - Live smoke passed on a migrated and seeded development database:
-    `features.reports=true`; public report `201` with no reporter hash;
-    duplicate report `429` with `Retry-After: 86400`; unknown and delisted
-    listings `404`; malformed reason `400`; admin without/wrong token `401`
-    with `no-store`; admin list returns all statuses including delisted; admin
-    report list and resolve/reopen work; delist returns `200` and public detail
-    becomes `404`; relist restores `200`; relisting a URL held by another active
-    listing returns `409` with no audit row; removing the holder and relisting
-    succeeds; audit rows contain token IDs and reasons; relist sets
-    `next_check_at` near now; admin and registration limiters return `429`
-    with `Retry-After`.
+  - Live smoke on a migrated and seeded development database (port 18081):
+    `/healthz` and `/readyz` return `200` with `Cache-Control: no-store`; the
+    well-known document returns `200` with `public, max-age=300`; filtered
+    search returns the seeded Alpha Gaming listing with `page.next: null`;
+    detail returns the same listing; the seeded delisted ID returns
+    `404 not_found` with the shared envelope. All responses carried
+    `Huginn-Spec-Version: 1.0.0-rc.1` and `X-Request-Id`.
 - **What works:**
-  - Migration `0006_admin` adds:
-    - `admin_tokens` (`id`, 32-byte SHA-256 `token_hash` unique, `label`,
-      `capabilities`, `created_at`, `revoked_at`);
-    - `admin_audit` (`id`, `actor`, `action`, `target`, JSONB `metadata`,
-      `created_at`) with created-at and target indexes;
-    - `reports` (`id`, `nest_id`, `reason`, nullable `details`,
-      `reporter_hash`, `status`, `created_at`, `updated_at`) with nest,
-      status, and open-source indexes; there is deliberately no foreign key to
-      `nests`;
-    - `nests_admin_created_idx` for the admin listing order.
-  - Configuration adds `[[admin_tokens]]` TOML entries, a single
-    `FLOCK_ADMIN_TOKEN` environment override, `FLOCK_REPORT_HASH_SALT`, and
-    `FLOCK_RATE_LIMIT_*` values with validated defaults. An explicitly empty
-    `FLOCK_ADMIN_TOKEN` disables the admin API. Production requires a report
-    hash salt. Tokens must be 32–512 printable ASCII characters without spaces;
-    configured sets need at least one full `admin` capability and no duplicate
-    token values.
-  - `internal/admin` provisioned at startup hashes configured tokens with
-    SHA-256, upserts by digest, and revokes active tokens missing from
-    configuration. Authentication compares every active digest with
-    `crypto/subtle.ConstantTimeCompare` and does not exit early. Principal
-    capabilities are `admin` and `read_only`; endpoints require `read` or
-    `admin`.
-  - `internal/store` adds token sync/list, report create/list/status update,
-    admin nest listing, and atomic moderation with audit. Report creation is a
-    single conditional insert that rejects unknown/delisted listings and
-    duplicate open reports inside the 24-hour window.
-  - `internal/admin` adds report validation (`reason` 1–64 lowercase
-    snake_case with unknown values accepted, optional `details` ≤2000
-    characters), HMAC-SHA256 reporter hashing with the configured salt, admin
-    nest/report list pagination with filter-bound 24-hour cursors, delist/relist,
-    and report status transitions.
-  - `internal/http` adds:
-    - `POST /api/v1/nests/{nest_id}/reports` (`201`, `404` for unknown or
-      delisted, `429` for the duplicate window, `400` for invalid input);
-    - `GET /api/v1/admin/nests`, `PATCH /api/v1/admin/nests/{nest_id}`,
-      `GET /api/v1/admin/reports`, and
-      `PATCH /api/v1/admin/reports/{report_id}`;
-    - bearer authentication with `401 unauthorized` / `403 forbidden`, and
-      `Cache-Control: no-store` on every admin response;
-    - `features.reports=true` in the well-known document.
-  - Delist sets `status='delisted'` immediately and is idempotent. Relist sets
-    `status='listed'`, clears `consecutive_failures` and `last_error`, and sets
-    `next_check_at=now()` so the existing health worker verifies asynchronously.
-    A relist whose URL is now held by another active listing returns
-    `409 conflict` and writes no audit row.
-  - Every moderation mutation writes exactly one `admin_audit` row in the same
-    transaction: `actor` is the admin token ID (`adt_...`), actions are
-    `nest.delist`, `nest.relist`, and `report.update`, and metadata carries the
-    reason or report status.
-  - Admin list orders are `created_at DESC, nest_id ASC` for nests and
-    `created_at DESC, id ASC` for reports. Cursors are opaque base64url JSON,
-    bound to the status and optional nest filter, and expire after 24 hours.
-  - `internal/ratelimit` is a bounded, concurrency-safe fixed-window limiter
-    with injectable clock and key-count bound. It is wired per source to
-    registration (challenge/register/update/delete), search/detail, report
-    creation per source, report creation per source+listing, and admin requests
-    before authentication. Over-limit responses use the shared
-    `429 rate_limited` envelope, a rounded-up `Retry-After`, and a
-    `retry_after` detail.
-  - ADR-0006 records token storage, capabilities, audit atomicity, report
-    privacy, relist behavior, and the in-memory limit decision. Architecture,
-    security, deployment, README, `.env.example`, `flock.example.toml`, and
-    compose are updated.
+  - `docs/client-api.md` is the client integration entry point. It links the
+    pinned OpenAPI, flock behavior, conventions, errors, and schemas; documents
+    the well-known flow, `/healthz` vs `/readyz`, every search filter and cursor
+    rule, detail semantics, response headers, error/retry rules, and the trust
+    rule that a client must verify a nest directly at `{url}/.well-known/huginn`.
+    It also records that CORS is intentionally absent and browser tooling needs
+    a same-origin proxy.
+  - `docs/compatibility.md` records the vendored `1.0.0-rc.1` snapshot, flock
+    API v1, the nest well-known fields the flock validates, the nest versions
+    it accepts and echoes, client compatibility rules, a consumer matrix, and
+    the upgrade rules. It explicitly notes the stale adoption tables in the
+    immutable `spec/` snapshot.
+  - The public discovery surface is unauthenticated and sets no cookies.
+    `/.well-known/huginn-flock.json` remains `public, max-age=300`;
+    `/healthz` and `/readyz` are now `no-store`. `TestPublicDiscoverySurface`
+    locks the headers and the absence of `Access-Control-Allow-Origin`.
+  - `internal/e2e` drives the real Fiber app, real store, real registry, real
+    search service, and real SSRF-safe verifier against a disposable PostgreSQL
+    schema and a fake loopback nest. It requests a challenge, signs the exact
+    canonical bytes with Ed25519, registers, searches by
+    text/tag/feature/API version, fetches detail, then delists via SQL and
+    asserts both public paths return `404`/empty.
+  - `make test-integration` includes `./internal/e2e`; the README layout and
+    commands mention the package.
+  - `docs/architecture.md`, `docs/PLAN.md`, and `README.md` describe the client
+    surface, the no-CORS decision, the e2e test, and the F06 completion state.
+  - No wire behavior changed: no endpoint, field, header, status, or schema was
+    added or modified. `spec/` is untouched.
 - **What is stubbed or missing:**
-  - No report purge job. Reports are retained indefinitely, which the protocol
-    permits ("MAY retain reports longer"). The default 180-day closed-report
-    retention is not implemented; F08 can add a purge policy.
-  - No audit-log endpoint. v1 defines none; audit rows are inspected with SQL.
-  - Admin token provisioning is configuration + restart. There is no CLI or API
-    to create, rotate, or revoke a token online. Revocation on startup means all
-    replicas must share the same token configuration.
-  - Rate limits are per process and reset on restart. There is no shared
-    PostgreSQL or Redis limiter.
-  - Proxy-header trust is not configured. Behind a reverse proxy, `c.IP()` is
-    the proxy address, so source limits are effectively global until F08 or
-    deployment config adds trusted proxy support.
-  - No CAPTCHA or proof-of-work at the edge; the protocol only says a flock
-    SHOULD require one when abuse is detected.
-  - No report notifications or operator email/Slack integration.
-  - `features.reports` is always true; there is no config toggle to disable the
-    public report endpoint.
-  - Admin pagination is forward-only (`page.prev` is always `null`) and has no
-    total counts, matching the shared page envelope.
-  - No metrics endpoint; rate-limit and moderation counters are not exported.
-  - Federation is not implemented (F07).
+  - No `huginn-client` implementation; C07 discovery/invites is a later client
+    chunk. F06 proves the flock contract and server flow, not the UI.
+  - The OpenAPI document is published in the repository (`spec/openapi/`) and
+    linked from the client guide. The flock does not serve a runtime
+    `/openapi` endpoint because the snapshot uses relative `$ref`s; adding one
+    would be a protocol/product decision.
+  - CORS is deliberately not implemented. There is no browser client and no
+    protocol-defined origin policy. Browser tooling needs a same-origin proxy.
+  - The e2e test covers register → search → detail and delisted visibility.
+    Update, delete, health transitions, reports, and admin flows have their own
+    unit/integration coverage but are not repeated in the client e2e test.
+  - No generated Go/Rust client types are vendored; codegen remains optional
+    per the protocol.
+  - The vendored `spec/docs/adoption.md` and `spec/docs/compatibility.md` still
+    describe the flock as a placeholder. They are immutable at `rc.1`; refresh
+    them in `huginn-protocol`, not here.
+  - Federation (F07) and hardening/release (F08) remain.
 - **Traps:**
-  - `0006_admin` is applied and immutable. Add a new forward-only migration;
-    never edit it. Run `flock migrate` before serving or admin/report queries
-    fail on missing tables.
-  - Startup token sync revokes every active token that is absent from the
-    current configuration. Every replica must use the same token set, or a
-    restart of one replica revokes tokens another still serves.
-  - `FLOCK_ADMIN_TOKEN` overrides TOML tokens. An empty value disables the admin
-    API rather than failing validation. Do not pass an empty variable expecting
-    TOML tokens to survive.
-  - Tokens are hashed with SHA-256 because they are operator-generated
-    high-entropy secrets, not passwords. Do not add a low-entropy human token;
-    config enforces 32 characters, but operators must still generate randomly
-    (`openssl rand -base64 48`).
-  - `report_hash_salt` is required in production; changing it resets duplicate
-    detection and makes old reporter hashes unlinkable (which is acceptable for
-    privacy but changes abuse behavior).
-  - The duplicate-report rule checks open reports created in the last 24 hours
-    for the same `(nest_id, reporter_hash)`. An older open report does not block
-    a new one, so multiple open reports can exist after the window.
-  - `reports` has no foreign key. Deleting a nest leaves its reports and their
-    `nest_id`; admin report queries still return them.
-  - Reporter hashes are HMAC-SHA256 and never serialized. Do not add them to a
-    response or log line.
-  - Relist resets failure state and sets `next_check_at=now()`. For a fake or
-    offline domain, the next health check can immediately move it to
-    `unreachable`; that is expected, not a relist failure.
-  - A relist URL conflict is `409 conflict` from the partial unique index. It
-    writes no audit row and leaves the record delisted. The protocol does not
-    define this case; F06 should not assume a different status code.
-  - Audit `actor` is the token ID, not the label or hash. Actions are exact
-    strings `nest.delist`, `nest.relist`, and `report.update`. Metadata is JSON
-    (`{"listed":false,"reason":"..."}` or `{"status":"resolved"}`).
-  - Admin list cursors are filter-bound: changing `status` or the report
-    `nest_id` filter returns `400 invalid_cursor`. `limit` is not bound. They
-    are opaque but not signed, same as F04 cursors.
-  - Admin responses must stay `no-store`, including 401, 403, and 429; the
-    middleware sets it before authentication.
-  - Rate limiters run before admin authentication on purpose, so failed bearer
-    guesses count. Search and registration limits are consumed even by requests
-    that later fail validation.
-  - `Retry-After` is rounded up to whole seconds. The duplicate-report 429 uses
-    the 24-hour protocol window, while a limiter 429 uses its configured
-    window.
-  - `c.IP()` is the direct peer. Do not trust `X-Forwarded-For` without a
-    deliberate proxy configuration; that is a deployment decision, not an
-    implicit header parse.
-  - `features.reports` is true and the well-known test asserts it. If a future
-    toggle is added, the endpoint must return `404 not_found` when false, per
-    the protocol.
-  - Public report `details` are stored verbatim and returned only in the report
-    object; never render them as HTML or put them in logs.
-  - `make test-integration` still lists only `internal/store` and
-    `internal/health`; admin HTTP coverage is in `go test ./...`. Store tests
-    include reports, moderation, and token sync.
-  - PostgreSQL 18's official image stores data at
-    `/var/lib/postgresql/<major>/docker`; the compose volume mounts
-    `/var/lib/postgresql`, not `/var/lib/postgresql/data`.
-  - Test schemas set `search_path = <schema>, public` so the database-wide
-    `pg_trgm` operator classes resolve. Keep `public` in both
-    `internal/store/testdb_test.go` and `internal/health/integration_test.go`.
-  - Applied migrations are immutable. `0004_search` creates the trusted
-    `pg_trgm` extension in `public`; the migration role needs permission to do
-    that, or the operator must pre-create it.
-  - Search indexes are partial on `status <> 'delisted'`. Any new public query
-    must use the same predicate or it cannot use those indexes. Do not move the
-    delisted filter into the handler.
-  - `SearchNests` and the admin list methods return up to `limit + 1` rows by
-    design. The services trim the page and only emit a cursor when the extra row
-    exists.
-  - Name cursors use the database-computed `lower(name)` in
-    `SearchRow.NameKey`; do not derive it with Go `strings.ToLower`.
-  - `last_seen` and `created` keyset predicates are mixed-direction:
-    `time < key OR (time = key AND nest_id > key)`, ordered `time DESC,
-    nest_id ASC`. Do not simplify to a tuple comparison.
-  - Cursors are bound to the endpoint, sort, and exact normalized filter set
-    (24-hour TTL). `limit` is intentionally not bound. `cursor=` with an empty
-    value is `400 invalid_cursor`, not an absent cursor.
-  - `q` is literal text for search, not an FTS expression. Keep
-    `plainto_tsquery` plus escaped `ILIKE` (`ESCAPE '!'`, escaping `!`, `%`,
-    `_`).
-  - The FTS configuration is `simple`, so there is no stemming.
-  - The API version filter uses `api_versions @> ARRAY[$1]::text[]` so the GIN
-    array index can be used.
-  - `SearchNests` feature filters pass JSONB as `[]byte` plus `::jsonb`. Do not
-    pass a Go map directly to pgx.
-  - Public detail must not reveal whether a hidden record exists: unknown and
-    delisted both return `404 not_found`.
-  - Status values are `listed`, `unreachable`, `delisted`. Store `GetNest`
-    returns every status; only `SearchNests` and `GetPublicNest` exclude
-    delisted.
-  - Health checks must use `internal/verify`, never raw HTTP.
-  - `ClaimDueNests` leases a record by moving `next_check_at` forward before the
-    fetch. Do not reset it in health code.
-  - `CheckNow` returns `ErrNotFound` for delisted records so it cannot reveal or
-    resurrect a hidden listing. Admin relist sets the record to `listed` and
-    `next_check_at=now()` instead of calling `CheckNow` synchronously.
-  - Never hand-edit `spec/`. Fix `huginn-protocol`, run `make sync-spec`.
-  - Canonical signing bytes are exactly
-    `huginn-flock-v1\n{action}\n{nest_id}\n{url}\n{challenge}\n{timestamp}`
-    with LF separators and no trailing newline.
-  - Challenges are SHA-256 hashed at rest. Never log or store plaintext.
-  - Never rewrite a signed URL. Reject non-canonical input instead.
-  - `internal/verify` dials validated IPs and re-checks redirects. Loopback
-    addresses require `FLOCK_ALLOW_LOOPBACK_HTTP=true`, which production
-    rejects.
-  - Key rotation must happen in place. Do not remove the URL+key change guard
-    in `registry.Update`.
-  - Delisted rules: register returns `409 conflict`, update returns `404`, owner
-    delete returns `409`. The active-URL unique index excludes `delisted`, so a
-    new nest may register that URL; admin relist then returns `409` if the URL
-    is still held.
-  - JSONB values are passed to pgx as `[]byte` (raw JSON) and scanned into
-    `[]byte`. Do not pass a Go struct directly to a JSONB parameter.
-  - The shared error envelope always includes `details` (`null` when empty).
-  - The API JSON limit is 64 KiB even though Fiber's global body limit is 1 MiB.
-  - Fiber returns 405 for a known path with the wrong method; the error handler
-    maps it to `method_not_allowed`.
-  - `Huginn-Spec-Version` is set in middleware before the request ID middleware,
-    so it is present on errors as well.
-  - Import the HTTP package as `flockhttp` because its package name is `http`.
-  - The development seed refuses `FLOCK_ENV=production`; do not weaken that
-    guard. Its fake domains fail real health checks once the one-day
-    `next_check_at` delay passes.
+  - `internal/e2e` skips when `TEST_DATABASE_URL` is unset. `make check` is still
+    green without PostgreSQL, but it does not prove the e2e flow; run
+    `make test-integration` for that.
+  - The fake nest serves `/.well-known/huginn` (no `.json`) because that is the
+    path the SSRF-safe verifier fetches. Do not change it to the flock
+    well-known path.
+  - The e2e test must keep using `internal/verify` with loopback enabled; do
+    not bypass the SSRF client with a fake verifier, or the test stops covering
+    the production fetch path.
+  - The e2e test delists with direct SQL because the public API has no delist
+    operation. Do not add a test-only endpoint.
+  - `TestPublicDiscoverySurface` asserts no `Access-Control-Allow-Origin`. If a
+    future browser client needs CORS, change the policy deliberately and update
+    this test; do not add a wildcard.
+  - `/healthz` and `/readyz` are `no-store`; the well-known document is
+    `public, max-age=300`. Keep that split.
+  - The OpenAPI document is not served at runtime. If a client asks for a
+    runtime contract URL, treat it as a protocol change and record the gap.
+  - Do not edit the adoption tables inside `spec/`. The protocol repository owns
+    them; the flock's `docs/compatibility.md` records the actual state.
+  - `internal/e2e` contains only test files. Do not put production helpers
+    there; use the owning package instead.
+  - The protocol header is emitted as `X-Request-Id` by Fiber; HTTP header
+    names are case-insensitive. Do not add a second request ID header.
+  - The live smoke needs `make migrate` and `make seed` (or an equivalent
+    populated database) before search/detail have data.
+  - `make test-integration` now includes e2e, so it requires PostgreSQL and
+    enough time to compile the extra package.
 - **Commands:**
   - `docker compose up -d --build` (PostgreSQL + migrate + flock)
   - `docker compose up -d postgres` (database only)
-  - `docker compose exec -T postgres psql -U flock -d flock`
   - `export FLOCK_DATABASE_URL='postgres://flock:flock-dev-only@localhost:5432/flock?sslmode=disable'`
-  - `make migrate`, `make dev`, `make check`
-  - `make seed` (development demo listings; requires `FLOCK_DATABASE_URL`)
+  - `make migrate`, `make seed`, `make dev`, `make check`
   - `TEST_DATABASE_URL='postgres://flock:flock-dev-only@localhost:5432/flock?sslmode=disable' make test-integration`
   - `TEST_DATABASE_URL='postgres://flock:flock-dev-only@localhost:5432/flock?sslmode=disable' go test -race -count=1 ./...`
+  - `TEST_DATABASE_URL='postgres://flock:flock-dev-only@localhost:5432/flock?sslmode=disable' go test -count=1 -v ./internal/e2e`
   - `node ../protocol/scripts/contract-check.mjs --spec spec`
-  - `shasum -a 256 spec/manifest.json` (must match `spec/SPEC_SOURCE`)
-  - `curl -fsS localhost:8081/healthz`, `/readyz`,
-    `/.well-known/huginn-flock.json`
-  - `curl -fsS 'localhost:8081/api/v1/nests?q=gaming&sort=last_seen&limit=10'`
-  - `curl -fsS 'localhost:8081/api/v1/nests?tag=community&feature=media&api_version=v1'`
+  - Live smoke: `FLOCK_PORT=18081 FLOCK_PUBLIC_URL=http://localhost:18081 ./bin/flock serve`
+  - `curl -fsS localhost:8081/.well-known/huginn-flock.json`
+  - `curl -fsS 'localhost:8081/api/v1/nests?q=gaming&tag=community&feature=media&api_version=v1&sort=last_seen&limit=10'`
   - `curl -fsS 'localhost:8081/api/v1/nests/nst_01ARZ3NDEKTSV4RRFFQ69G5FAV'`
-  - `curl -i 'localhost:8081/api/v1/nests?cursor=bogus'`
-  - Report smoke:
-    `curl -i -X POST localhost:8081/api/v1/nests/nst_01ARZ3NDEKTSV4RRFFQ69G5FAV/reports -H 'Content-Type: application/json' -d '{"reason":"spam"}'`
-  - Admin smoke:
-    `curl -i localhost:8081/api/v1/admin/nests -H "Authorization: Bearer $FLOCK_ADMIN_TOKEN"`
-  - Delist/relist smoke:
-    `curl -i -X PATCH localhost:8081/api/v1/admin/nests/nst_01ARZ3NDEKTSV4RRFFQ69G5FAV -H "Authorization: Bearer $FLOCK_ADMIN_TOKEN" -H 'Content-Type: application/json' -d '{"listed":false,"reason":"test"}'`
-  - Audit inspection:
-    `psql "$FLOCK_DATABASE_URL" -c 'SELECT * FROM admin_audit ORDER BY created_at DESC LIMIT 10'`
-  - Immediate health check:
-    `UPDATE nests SET next_check_at = now() WHERE nest_id = 'nst_...';`
+  - `curl -i localhost:8081/healthz`, `curl -i localhost:8081/readyz`
 - **Open questions / protocol gaps:**
-  - Relisting a delisted record whose URL is now held by another active listing
-    is undefined by v1. The flock returns `409 conflict` and leaves the record
-    delisted. If the protocol later defines conflict resolution, change it
-    there first.
-  - The protocol sets a default 180-day retention after the last status change
-    but permits longer retention. The flock retains indefinitely; a purge
-    policy is future hardening.
-  - The protocol says a flock SHOULD require proof-of-work or CAPTCHA at the
-    edge when report abuse is detected. No edge integration exists; only rate
-    limits and the 24-hour duplicate window do.
-  - Admin tokens are operator-issued out of band. There is no provisioning
-    protocol or endpoint, so rotation requires a configuration change and
-    restart.
-  - v1 has no audit endpoint, so operators use SQL. Adding one is later
-    additive API work.
-  - `features.reports` has no config toggle; it is always true.
-  - Rate limiting is per process. The protocol does not define distributed
-    semantics; multiple replicas each allow the configured rate.
-  - Proxy-header trust is not part of the protocol. Deployments behind a
-    reverse proxy must decide how to key per-source limits; current behavior
-    uses the direct peer address.
-  - Admin list ordering is not defined by the protocol. The flock uses
-    `created_at DESC, nest_id ASC` for nests and `created_at DESC, id ASC` for
-    reports. Clients should not depend on a specific order beyond the shared
-    envelope.
-  - `page.prev` remains `null`; the protocol does not define backward-walk
-    semantics for these list endpoints.
-  - No total counts; the shared page schema has no count field.
-  - `member_count` is not part of the RC listing, so search cannot rank by it.
-  - Health checks still validate identity/schema but do not replace the listing
-    snapshot when non-identity metadata drifts.
-  - `features.flock_registration = false`: the implementation accepts it only
-    when a matching key is present. The protocol does not say a flock must
-    refuse registration when false.
-  - Atomic URL+key moves are not defined. ADR-0002 forbids changing both in one
-    signed action; two updates are required.
+  - The protocol snapshot's adoption/compatibility tables are stale (written
+    before F02). `huginn-protocol` must refresh them; the flock cannot edit the
+    snapshot.
+  - v1 has no runtime OpenAPI discovery endpoint. The client guide points at
+    the repository snapshot. If runtime discovery is required, define it in the
+    protocol first.
+  - v1 defines no CORS behavior. The native client does not need it; browser
+    tooling needs a same-origin proxy.
+  - The compatibility matrix describes the contract; `huginn-client` C07 is not
+    implemented yet, so its row says the contract is ready, not that discovery
+    UI exists.
+  - Invite formats are nest/client concerns, not flock API. The flock only
+    returns a canonical nest URL plus public metadata.
+  - The client must still verify a nest directly. A flock cannot prove ongoing
+    identity beyond its health checks and stored snapshot.
+  - Federation, cross-flock search, and cross-flock moderation remain out of
+    scope until F07 or later.
 
 ## Current state
 
@@ -324,12 +155,36 @@ Updated: 2026-12-08 by OpenCode (F05 admin and moderation)
 | Reports | working: public filing, 24-hour window, salted reporter hashes |
 | Admin | working: hashed tokens, capabilities, audit, delist/relist, report queue |
 | Rate limits | working: per-source fixed windows with 429/Retry-After |
+| Client integration | working: client guide, no-CORS policy, e2e client flow, compatibility matrix |
 | Docker image | working |
 | CI | workflow present, not yet run remotely |
-| Current chunk file | `plans/05-admin-moderation.md` complete |
-| Next chunk file | `plans/06-client-integration.md` not materialized |
+| Current chunk file | `plans/06-client-integration.md` complete |
+| Next chunk file | `plans/07-federation.md` not materialized |
 
 ## Session log
+
+### 2026-12-08 — F06 client integration
+- Added `plans/06-client-integration.md` with the client publication, HTTP
+  surface, e2e, compatibility, and hand-off tasks.
+- Added `docs/client-api.md`: OpenAPI links, well-known and health flow, search
+  and detail examples from the golden fixtures, headers/errors/retries, cursor
+  rules, trust verification, and the no-CORS decision.
+- Added `internal/e2e` with a disposable PostgreSQL schema, a fake loopback nest
+  serving `/.well-known/huginn`, the real SSRF-safe verifier, real registry and
+  search services, and the real Fiber app. The test covers challenge → signed
+  register → filtered search → detail and delisted visibility.
+- Added `internal/http` tests for the public discovery surface, no cookies, no
+  CORS headers, the spec header, and cache policy; `/healthz` and `/readyz` now
+  return `Cache-Control: no-store`.
+- Added `docs/compatibility.md` with the current versions, accepted nest
+  versions, client rules, consumer matrix, upgrade rules, and the known stale
+  adoption tables in the immutable snapshot.
+- Updated `Makefile`, README, architecture, deployment, and PLAN docs.
+- Verified `make check`, the PostgreSQL integration suite including e2e, the
+  race suite, the contract check, and a live health/well-known/search/detail/
+  delisted smoke on port 18081.
+- Commits: `761851e` plan, `8e86b62` client guide, `dfb2179` HTTP surface,
+  `f16a1dc` e2e, `d3623e2` compatibility, plus this docs/hand-off commit.
 
 ### 2026-12-08 — F05 admin and moderation
 - Added `0006_admin` (`admin_tokens`, `admin_audit`, `reports`, report/audit

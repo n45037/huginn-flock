@@ -1,6 +1,6 @@
 # PLAN.md — Huginn Flock
 
-Status: F05 admin and moderation complete
+Status: F06 client integration complete
 Updated: 2026-12-08
 Repository: `huginn-flock`
 
@@ -58,6 +58,7 @@ flock/
     health/                  background health checker
     search/                  PostgreSQL FTS/trigram queries
     admin/                   admin auth, delist, reports
+    e2e/                     end-to-end client flow tests
     federation/              peer flocks and ingestion (later)
     store/                   pgx pool, migrations, queries
   migrations/
@@ -188,7 +189,7 @@ Conflicts:
 | F03 Health checker | complete | `plans/03-health.md` |
 | F04 Search | complete | `plans/04-search.md` |
 | F05 Admin and moderation | complete | `plans/05-admin-moderation.md` |
-| F06 Client integration | not started | `plans/06-client-integration.md` (not materialized) |
+| F06 Client integration | complete | `plans/06-client-integration.md` |
 | F07 Federation | not started | `plans/07-federation.md` (not materialized) |
 | F08 Hardening and release | not started | `plans/08-hardening-release.md` (not materialized) |
 
@@ -254,10 +255,14 @@ Still to write with their chunks: federation conflict rules.
   public abuse reports with salted reporter hashes and a 24-hour window,
   delist/relist with asynchronous health checks, admin listing/report queues,
   and per-source rate limits with `429 rate_limited`.
+- F06 client integration is complete: a published client API guide and examples,
+  a documented no-CORS decision, `no-store` health endpoints, a real
+  register → search → detail integration test against PostgreSQL and a fake
+  SSRF-safe nest, and an operational flock/nest/client compatibility matrix.
 - Git repository is initialized with `origin` at
   `github.com:n45037/huginn-flock`; `main` tracks `origin/main`.
 - `spec/` is the full `huginn-protocol` `1.0.0-rc.1` snapshot; `SPEC_VERSION` is
   `1.0.0-rc.1`.
-- `plans/01-foundation.md` through `plans/05-admin-moderation.md` are
+- `plans/01-foundation.md` through `plans/06-client-integration.md` are
   materialized and complete.
-- Start at F06: materialize `plans/06-client-integration.md` before coding.
+- Start at F07: materialize `plans/07-federation.md` before coding.

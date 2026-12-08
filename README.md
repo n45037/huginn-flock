@@ -4,13 +4,14 @@ A replaceable public discovery service for self-hosted Huginn nests.
 A flock stores only public nest metadata: signed listings, health status, and
 search. It is never in the message or media path, and anyone can run their own.
 
-**Status:** F05 admin and moderation. The flock vendors `huginn-protocol`
+**Status:** F06 client integration. The flock vendors `huginn-protocol`
 `1.0.0-rc.1`, serves the RC well-known document, accepts signed register,
 update, and delete actions, continuously health-checks listings through the
 SSRF-safe client, serves the public search/detail API with FTS, trigram
-matching, filters, and opaque cursors, and now offers public abuse reports,
+matching, filters, and opaque cursors, offers public abuse reports,
 hashed-token admin moderation, an internal audit trail, and per-source rate
-limits.
+limits, and publishes a client guide, compatibility matrix, and an end-to-end
+register → search → detail test.
 
 ## Quick start
 
@@ -36,7 +37,7 @@ Configuration can also come from TOML: copy `flock.example.toml` to
 `flock.toml` and set `FLOCK_CONFIG=flock.toml`. `FLOCK_*` environment variables
 override TOML values.
 
-## API (F02–F05)
+## API (v1)
 
 | Method | Path | Purpose |
 |---|---|---|

@@ -150,6 +150,28 @@ client / nest
   `search_vector`, trigram GIN indexes, a JSONB feature index, an array API
   version index, and partial sort indexes for non-delisted rows.
 
+## Client integration
+
+- The public discovery surface is `/.well-known/huginn-flock.json`,
+  `GET /api/v1/nests`, and `GET /api/v1/nests/{nest_id}`. It requires no
+  authentication, sets no cookies, and returns `Huginn-Spec-Version` and
+  `X-Request-ID`. The well-known document is cacheable for 300 seconds.
+- `/healthz` and `/readyz` are public and `no-store`. `/readyz` is the
+  client-facing readiness signal; it returns `503 unavailable` when PostgreSQL
+  is unreachable.
+- CORS is intentionally not enabled. The reference client is native, so a
+  browser `Origin` policy is not part of the flock contract. Browser tooling
+  must use a same-origin proxy; a future browser client needs an explicit
+  protocol and deployment decision rather than a wildcard.
+- `docs/client-api.md` publishes the client walkthrough and examples. The
+  normative machine-readable contract remains `spec/openapi/flock.v1.yaml`;
+  the flock does not add an undocumented runtime OpenAPI endpoint that would
+  have to resolve the snapshot's relative `$ref`s.
+- `internal/e2e` drives the real HTTP app, registry, search, and SSRF-safe
+  verifier against PostgreSQL and a fake loopback nest. The test covers
+  challenge → signed register → search by text/tag/feature/API version →
+  detail, and asserts delisted records return `404`.
+
 ## Admin and moderation
 
 - Operator tokens are provisioned from configuration, hashed with SHA-256 at
@@ -221,4 +243,5 @@ The vendored `huginn-protocol` snapshot is `1.0.0-rc.1`; `SPEC_VERSION` and
 manifest hash. The public API is `/api/v1` and is additive-only.
 `/.well-known/huginn-flock.json` advertises `spec_version`, the flock URL,
 supported API versions, and feature flags. It is the RC shape, not a
-placeholder.
+placeholder. `docs/compatibility.md` records the operational flock/nest/client
+matrix; the protocol document remains normative.

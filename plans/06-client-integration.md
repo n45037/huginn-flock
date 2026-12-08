@@ -1,6 +1,6 @@
 # F06 — Client integration
 
-Status: in progress
+Status: complete
 Goal: make the flock usable by `huginn-client` without inventing wire behavior.
 Publish the normative OpenAPI document and client-facing examples, state the
 CORS/health decision for a native client, prove the full register → search →
@@ -67,7 +67,7 @@ Read first: `AGENTS.md`, `docs/PLAN.md`, `docs/PROGRESS.md`,
   `spec/docs/compatibility.md` remains normative and its adoption table is
   maintained in `huginn-protocol`, not here. Link the matrix from the README.
 
-- [ ] **Task 5 — Documentation, verification, and hand-off.**
+- [x] **Task 5 — Documentation, verification, and hand-off.**
   Update `docs/architecture.md` with the client integration surface and the
   CORS decision, update `docs/PLAN.md` (chunk status and current state), and
   refresh the README status/quickstart. Run `make check`, the PostgreSQL
