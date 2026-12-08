@@ -34,6 +34,20 @@ type fakeStore struct {
 	createParams  store.CreateReportParams
 	createdReport *store.Report
 	createErr     error
+
+	nestListQuery store.AdminNestQuery
+	nests         []store.Nest
+	nestListErr   error
+	moderation    store.NestModeration
+	moderatedNest *store.Nest
+	moderateErr   error
+
+	reportListQuery store.ReportQuery
+	reports         []store.Report
+	reportListErr   error
+	reportUpdate    store.ReportStatusUpdate
+	updatedReport   *store.Report
+	reportUpdateErr error
 }
 
 func (f *fakeStore) SyncAdminTokens(_ context.Context, specs []store.AdminTokenSpec, _ time.Time) error {
@@ -48,6 +62,26 @@ func (f *fakeStore) ListActiveAdminTokens(context.Context) ([]store.AdminToken, 
 func (f *fakeStore) CreateReport(_ context.Context, params store.CreateReportParams) (*store.Report, error) {
 	f.createParams = params
 	return f.createdReport, f.createErr
+}
+
+func (f *fakeStore) ListReports(_ context.Context, query store.ReportQuery) ([]store.Report, error) {
+	f.reportListQuery = query
+	return f.reports, f.reportListErr
+}
+
+func (f *fakeStore) UpdateReportStatus(_ context.Context, update store.ReportStatusUpdate) (*store.Report, error) {
+	f.reportUpdate = update
+	return f.updatedReport, f.reportUpdateErr
+}
+
+func (f *fakeStore) ListAdminNests(_ context.Context, query store.AdminNestQuery) ([]store.Nest, error) {
+	f.nestListQuery = query
+	return f.nests, f.nestListErr
+}
+
+func (f *fakeStore) ModerateNest(_ context.Context, moderation store.NestModeration) (*store.Nest, error) {
+	f.moderation = moderation
+	return f.moderatedNest, f.moderateErr
 }
 
 func TestHashToken(t *testing.T) {

@@ -45,7 +45,7 @@ Read first: `AGENTS.md`, `docs/PLAN.md`, `docs/PROGRESS.md`,
   validation, golden fixtures, delisted/unknown listings, duplicate-window
   rejection, and address hashing.
 
-- [ ] **Task 3 — Admin HTTP API and moderation flow.**
+- [x] **Task 3 — Admin HTTP API and moderation flow.**
   Add bearer authentication middleware with `no-store` on every admin response,
   `401 unauthorized` for a missing/invalid token, and `403 forbidden` for a
   valid token without the required capability. Add

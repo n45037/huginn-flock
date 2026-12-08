@@ -55,6 +55,8 @@ var (
 	ErrForbidden = errors.New("admin token lacks the required capability")
 	// ErrInvalidParams marks a moderation request the service refuses to run.
 	ErrInvalidParams = errors.New("invalid moderation parameters")
+	// ErrInvalidCursor marks a malformed, expired, or filter-mismatched cursor.
+	ErrInvalidCursor = errors.New("invalid admin cursor")
 )
 
 // Principal is an authenticated operator token.
@@ -95,12 +97,20 @@ type Store interface {
 	SyncAdminTokens(ctx context.Context, specs []store.AdminTokenSpec, now time.Time) error
 	ListActiveAdminTokens(ctx context.Context) ([]store.AdminToken, error)
 	CreateReport(ctx context.Context, params store.CreateReportParams) (*store.Report, error)
+	ListReports(ctx context.Context, query store.ReportQuery) ([]store.Report, error)
+	UpdateReportStatus(ctx context.Context, update store.ReportStatusUpdate) (*store.Report, error)
+	ListAdminNests(ctx context.Context, query store.AdminNestQuery) ([]store.Nest, error)
+	ModerateNest(ctx context.Context, moderation store.NestModeration) (*store.Nest, error)
 }
+
+// adminCursorTTL is how long admin list cursors remain valid.
+const adminCursorTTL = 24 * time.Hour
 
 // Options configures the admin service.
 type Options struct {
 	Store          Store
 	Now            func() time.Time
+	CursorTTL      time.Duration
 	ReportHashSalt []byte
 }
 
@@ -108,6 +118,7 @@ type Options struct {
 type Service struct {
 	store      Store
 	now        func() time.Time
+	cursorTTL  time.Duration
 	reportSalt []byte
 }
 
@@ -121,9 +132,14 @@ func New(opts Options) (*Service, error) {
 	if now == nil {
 		now = time.Now
 	}
+	ttl := opts.CursorTTL
+	if ttl <= 0 {
+		ttl = adminCursorTTL
+	}
 	return &Service{
 		store:      opts.Store,
 		now:        now,
+		cursorTTL:  ttl,
 		reportSalt: slices.Clone(opts.ReportHashSalt),
 	}, nil
 }

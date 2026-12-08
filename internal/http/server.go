@@ -52,7 +52,12 @@ type Search interface {
 
 // Admin is the moderation surface the HTTP layer needs.
 type Admin interface {
+	Authenticate(ctx context.Context, token string) (*admin.Principal, error)
 	FileReport(ctx context.Context, params admin.FileReportParams) (*store.Report, error)
+	ListNests(ctx context.Context, params admin.NestListParams) (admin.NestPage, error)
+	SetNestListed(ctx context.Context, actor string, params admin.ModerationParams) (*store.Nest, error)
+	ListReports(ctx context.Context, params admin.ReportListParams) (admin.ReportPage, error)
+	UpdateReportStatus(ctx context.Context, actor, reportID, status string) (*store.Report, error)
 }
 
 // APIVersion is the version of the public flock API served by this binary.
@@ -171,6 +176,11 @@ func New(opts Options) *fiber.App {
 	app.Post("/api/v1/nests/:nest_id/reports", s.createReport)
 	app.Put("/api/v1/nests/:nest_id", s.updateNest)
 	app.Delete("/api/v1/nests/:nest_id", s.deleteNest)
+
+	app.Get("/api/v1/admin/nests", s.adminAuth(admin.PermissionRead), s.adminListNests)
+	app.Patch("/api/v1/admin/nests/:nest_id", s.adminAuth(admin.PermissionAdmin), s.adminModerateNest)
+	app.Get("/api/v1/admin/reports", s.adminAuth(admin.PermissionRead), s.adminListReports)
+	app.Patch("/api/v1/admin/reports/:report_id", s.adminAuth(admin.PermissionAdmin), s.adminUpdateReport)
 
 	return app
 }

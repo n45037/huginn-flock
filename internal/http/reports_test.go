@@ -38,12 +38,82 @@ type fakeAdmin struct {
 	err    error
 	params admin.FileReportParams
 	calls  int
+
+	principal *admin.Principal
+	authErr   error
+	tokenSeen string
+
+	nestParams    admin.NestListParams
+	nestPage      admin.NestPage
+	nestListErr   error
+	actorSeen     string
+	moderation    admin.ModerationParams
+	moderatedNest *store.Nest
+	moderateErr   error
+
+	reportParams    admin.ReportListParams
+	reportPage      admin.ReportPage
+	reportListErr   error
+	reportIDSeen    string
+	reportStatus    string
+	updatedReport   *store.Report
+	reportUpdateErr error
 }
 
 func (f *fakeAdmin) FileReport(_ context.Context, params admin.FileReportParams) (*store.Report, error) {
 	f.calls++
 	f.params = params
 	return f.report, f.err
+}
+
+func (f *fakeAdmin) Authenticate(_ context.Context, token string) (*admin.Principal, error) {
+	f.tokenSeen = token
+	if f.authErr != nil {
+		return nil, f.authErr
+	}
+	if f.principal != nil {
+		return f.principal, nil
+	}
+	return fullPrincipal(), nil
+}
+
+func (f *fakeAdmin) ListNests(_ context.Context, params admin.NestListParams) (admin.NestPage, error) {
+	f.nestParams = params
+	return f.nestPage, f.nestListErr
+}
+
+func (f *fakeAdmin) SetNestListed(_ context.Context, actor string, params admin.ModerationParams) (*store.Nest, error) {
+	f.actorSeen = actor
+	f.moderation = params
+	return f.moderatedNest, f.moderateErr
+}
+
+func (f *fakeAdmin) ListReports(_ context.Context, params admin.ReportListParams) (admin.ReportPage, error) {
+	f.reportParams = params
+	return f.reportPage, f.reportListErr
+}
+
+func (f *fakeAdmin) UpdateReportStatus(_ context.Context, actor, reportID, status string) (*store.Report, error) {
+	f.actorSeen = actor
+	f.reportIDSeen = reportID
+	f.reportStatus = status
+	return f.updatedReport, f.reportUpdateErr
+}
+
+func fullPrincipal() *admin.Principal {
+	return &admin.Principal{
+		TokenID:      "adt_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+		Label:        "primary",
+		Capabilities: []string{admin.CapabilityAdmin},
+	}
+}
+
+func readOnlyPrincipal() *admin.Principal {
+	return &admin.Principal{
+		TokenID:      "adt_01ARZ3NDEKTSV4RRFFQ69G5FAW",
+		Label:        "dashboards",
+		Capabilities: []string{admin.CapabilityReadOnly},
+	}
 }
 
 func newReportsApp(t *testing.T, moderation Admin) *fiber.App {
