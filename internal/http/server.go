@@ -28,6 +28,7 @@ import (
 	"github.com/gofiber/fiber/v3/middleware/recover"
 	"github.com/gofiber/fiber/v3/middleware/requestid"
 
+	"github.com/huginn/huginn-flock/internal/admin"
 	"github.com/huginn/huginn-flock/internal/protocol"
 	"github.com/huginn/huginn-flock/internal/registry"
 	"github.com/huginn/huginn-flock/internal/search"
@@ -47,6 +48,11 @@ type Registry interface {
 type Search interface {
 	Search(ctx context.Context, params search.Params) (search.Page, error)
 	Get(ctx context.Context, nestID string) (*store.Nest, error)
+}
+
+// Admin is the moderation surface the HTTP layer needs.
+type Admin interface {
+	FileReport(ctx context.Context, params admin.FileReportParams) (*store.Report, error)
 }
 
 // APIVersion is the version of the public flock API served by this binary.
@@ -72,6 +78,7 @@ type Options struct {
 	Store               Pinger
 	Registry            Registry
 	Search              Search
+	Admin               Admin
 	HealthCheckInterval time.Duration
 	ReadTimeout         time.Duration
 	WriteTimeout        time.Duration
@@ -88,6 +95,7 @@ type server struct {
 	store               Pinger
 	registry            Registry
 	search              Search
+	admin               Admin
 	healthCheckInterval time.Duration
 	readyTimeout        time.Duration
 }
@@ -124,6 +132,7 @@ func New(opts Options) *fiber.App {
 		store:               opts.Store,
 		registry:            opts.Registry,
 		search:              opts.Search,
+		admin:               opts.Admin,
 		healthCheckInterval: healthCheckInterval,
 		readyTimeout:        readyTimeout,
 	}
@@ -159,6 +168,7 @@ func New(opts Options) *fiber.App {
 	app.Post("/api/v1/nests", s.registerNest)
 	app.Get("/api/v1/nests", s.listNests)
 	app.Get("/api/v1/nests/:nest_id", s.getNest)
+	app.Post("/api/v1/nests/:nest_id/reports", s.createReport)
 	app.Put("/api/v1/nests/:nest_id", s.updateNest)
 	app.Delete("/api/v1/nests/:nest_id", s.deleteNest)
 
@@ -241,7 +251,7 @@ func (s *server) wellKnown(c fiber.Ctx) error {
 			BaseURL:  s.publicURL + "/api/" + APIVersion,
 		},
 		Features: map[string]bool{
-			"reports":    false,
+			"reports":    true,
 			"federation": false,
 		},
 		Limits: wellKnownLimits{

@@ -20,6 +20,8 @@ import (
 	"errors"
 	"mime"
 	"net/http"
+	"strconv"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 
@@ -70,6 +72,18 @@ func (e *APIError) WithDetail(key string, value any) *APIError {
 	clone := *e
 	clone.Details = map[string]any{key: value}
 	return &clone
+}
+
+// rateLimited renders the shared 429 envelope with a Retry-After header.
+func rateLimited(c fiber.Ctx, retryAfter time.Duration) *APIError {
+	if retryAfter <= 0 {
+		retryAfter = time.Second
+	}
+	seconds := int((retryAfter + time.Second - 1) / time.Second)
+	c.Set("Retry-After", strconv.Itoa(seconds))
+	err := NewAPIError(http.StatusTooManyRequests, CodeRateLimited, "Too many requests.")
+	err.Details = map[string]any{"retry_after": seconds}
+	return err
 }
 
 func invalidRequest(field, reason string) *APIError {

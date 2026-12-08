@@ -18,6 +18,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"flag"
 	"fmt"
@@ -125,7 +127,24 @@ func serve(cfg config.Config, logger *slog.Logger) int {
 		Workers:          cfg.HealthCheckWorkers,
 	})
 	searchService := search.New(search.Options{Store: db})
-	adminService := admin.New(admin.Options{Store: db})
+	reportSalt := cfg.ReportHashSalt
+	if reportSalt == "" {
+		rawSalt := make([]byte, 32)
+		if _, err := rand.Read(rawSalt); err != nil {
+			logger.Error("generate report hash salt", "error", err)
+			return 1
+		}
+		reportSalt = base64.RawURLEncoding.EncodeToString(rawSalt)
+		logger.Warn("report_hash_salt is not configured; using an ephemeral salt for this process")
+	}
+	adminService, err := admin.New(admin.Options{
+		Store:          db,
+		ReportHashSalt: []byte(reportSalt),
+	})
+	if err != nil {
+		logger.Error("admin service initialization failed", "error", err)
+		return 1
+	}
 	adminTokens := make([]admin.TokenConfig, len(cfg.AdminTokens))
 	for i, token := range cfg.AdminTokens {
 		adminTokens[i] = admin.TokenConfig{
@@ -156,6 +175,7 @@ func serve(cfg config.Config, logger *slog.Logger) int {
 		Store:               db,
 		Registry:            registryService,
 		Search:              searchService,
+		Admin:               adminService,
 		HealthCheckInterval: cfg.HealthCheckInterval.Std(),
 		ReadTimeout:         cfg.ReadTimeout.Std(),
 		WriteTimeout:        cfg.WriteTimeout.Std(),

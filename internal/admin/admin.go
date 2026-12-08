@@ -94,27 +94,38 @@ func HashToken(token string) []byte {
 type Store interface {
 	SyncAdminTokens(ctx context.Context, specs []store.AdminTokenSpec, now time.Time) error
 	ListActiveAdminTokens(ctx context.Context) ([]store.AdminToken, error)
+	CreateReport(ctx context.Context, params store.CreateReportParams) (*store.Report, error)
 }
 
 // Options configures the admin service.
 type Options struct {
-	Store Store
-	Now   func() time.Time
+	Store          Store
+	Now            func() time.Time
+	ReportHashSalt []byte
 }
 
 // Service authenticates operator tokens and runs moderation actions.
 type Service struct {
-	store Store
-	now   func() time.Time
+	store      Store
+	now        func() time.Time
+	reportSalt []byte
 }
 
-// New builds an admin service.
-func New(opts Options) *Service {
+// New builds an admin service. A non-empty report hash salt is required so
+// reporter addresses are never hashed with an empty key.
+func New(opts Options) (*Service, error) {
+	if len(opts.ReportHashSalt) == 0 {
+		return nil, errors.New("report hash salt is required")
+	}
 	now := opts.Now
 	if now == nil {
 		now = time.Now
 	}
-	return &Service{store: opts.Store, now: now}
+	return &Service{
+		store:      opts.Store,
+		now:        now,
+		reportSalt: slices.Clone(opts.ReportHashSalt),
+	}, nil
 }
 
 // Provision hashes the configured tokens and makes the stored active set match

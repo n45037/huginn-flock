@@ -21,6 +21,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // Admin token capabilities understood by this flock. Full admin tokens may
@@ -137,4 +139,18 @@ func (s *Store) ListActiveAdminTokens(ctx context.Context) ([]AdminToken, error)
 		return nil, fmt.Errorf("iterate admin tokens: %w", err)
 	}
 	return tokens, nil
+}
+
+func insertAdminAudit(ctx context.Context, tx pgx.Tx, entry AdminAudit) error {
+	metadata := entry.Metadata
+	if len(metadata) == 0 {
+		metadata = []byte("{}")
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO admin_audit (id, actor, action, target, metadata, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6)
+	`, entry.ID, entry.Actor, entry.Action, entry.Target, metadata, entry.CreatedAt); err != nil {
+		return fmt.Errorf("insert admin audit: %w", err)
+	}
+	return nil
 }

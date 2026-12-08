@@ -228,8 +228,8 @@ func TestWellKnown(t *testing.T) {
 	if len(doc.Features) == 0 {
 		t.Error("features must not be empty")
 	}
-	if doc.Features["reports"] || doc.Features["federation"] {
-		t.Errorf("features = %v, want reports and federation false", doc.Features)
+	if doc.Features["reports"] != true || doc.Features["federation"] != false {
+		t.Errorf("features = %v, want reports true and federation false", doc.Features)
 	}
 	if doc.Limits.MaxTags != 10 || doc.Limits.HealthCheckIntervalMS != 300000 {
 		t.Errorf("limits = %+v", doc.Limits)

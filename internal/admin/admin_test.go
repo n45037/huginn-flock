@@ -27,10 +27,13 @@ import (
 )
 
 type fakeStore struct {
-	syncSpecs []store.AdminTokenSpec
-	syncErr   error
-	tokens    []store.AdminToken
-	listErr   error
+	syncSpecs     []store.AdminTokenSpec
+	syncErr       error
+	tokens        []store.AdminToken
+	listErr       error
+	createParams  store.CreateReportParams
+	createdReport *store.Report
+	createErr     error
 }
 
 func (f *fakeStore) SyncAdminTokens(_ context.Context, specs []store.AdminTokenSpec, _ time.Time) error {
@@ -40,6 +43,11 @@ func (f *fakeStore) SyncAdminTokens(_ context.Context, specs []store.AdminTokenS
 
 func (f *fakeStore) ListActiveAdminTokens(context.Context) ([]store.AdminToken, error) {
 	return f.tokens, f.listErr
+}
+
+func (f *fakeStore) CreateReport(_ context.Context, params store.CreateReportParams) (*store.Report, error) {
+	f.createParams = params
+	return f.createdReport, f.createErr
 }
 
 func TestHashToken(t *testing.T) {
@@ -61,7 +69,10 @@ func TestHashToken(t *testing.T) {
 func TestProvisionDefaultsToAdminCapability(t *testing.T) {
 	fake := &fakeStore{}
 	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
-	service := New(Options{Store: fake, Now: func() time.Time { return now }})
+	service, err := New(Options{Store: fake, Now: func() time.Time { return now }, ReportHashSalt: []byte("test-report-salt")})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
 
 	if err := service.Provision(context.Background(), []TokenConfig{{
 		Token: "operator-token-0123456789abcdef",
@@ -88,7 +99,10 @@ func TestProvisionDefaultsToAdminCapability(t *testing.T) {
 }
 
 func TestProvisionRejectsEmptyToken(t *testing.T) {
-	service := New(Options{Store: &fakeStore{}})
+	service, err := New(Options{Store: &fakeStore{}, ReportHashSalt: []byte("test-report-salt")})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
 	if err := service.Provision(context.Background(), []TokenConfig{{Token: ""}}); err == nil {
 		t.Fatal("expected error for an empty token")
 	}
@@ -114,7 +128,10 @@ func TestAuthenticate(t *testing.T) {
 			CreatedAt:    now,
 		},
 	}}
-	service := New(Options{Store: fake, Now: func() time.Time { return now }})
+	service, err := New(Options{Store: fake, Now: func() time.Time { return now }, ReportHashSalt: []byte("test-report-salt")})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
 
 	tests := []struct {
 		name     string
@@ -169,7 +186,10 @@ func TestAuthenticate(t *testing.T) {
 
 func TestAuthenticateStoreFailure(t *testing.T) {
 	fake := &fakeStore{listErr: errors.New("database down")}
-	service := New(Options{Store: fake})
+	service, err := New(Options{Store: fake, ReportHashSalt: []byte("test-report-salt")})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
 	if _, err := service.Authenticate(context.Background(), "some-token-0123456789abcdef"); err == nil ||
 		errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("error = %v, want an internal failure", err)

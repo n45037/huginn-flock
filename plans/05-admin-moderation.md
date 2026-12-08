@@ -31,7 +31,7 @@ Read first: `AGENTS.md`, `docs/PLAN.md`, `docs/PROGRESS.md`,
   configuration. Tests cover hashing, idempotent sync, revocation, constant-time
   comparison behavior, and capability checks.
 
-- [ ] **Task 2 — Reports: store, service, and public endpoint.**
+- [x] **Task 2 — Reports: store, service, and public endpoint.**
   Add store methods `CreateReport` (atomic visibility check, 24-hour open-report
   window per reporter and listing, `rpt_` ULIDs), `ListReports`,
   `UpdateReportStatus`, and report scanning. Add `internal/admin` report
