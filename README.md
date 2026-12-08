@@ -95,6 +95,15 @@ curl -fsS 'localhost:8081/api/v1/nests?tag=community&feature=media&api_version=v
 curl -fsS 'localhost:8081/api/v1/nests/nst_01ARZ3NDEKTSV4RRFFQ69G5FAV'
 ```
 
+## Client integration
+
+See [`docs/client-api.md`](docs/client-api.md) for the client-facing guide:
+discovery, health endpoints, search filters and cursor walks, error and retry
+behavior, and the trust rule that a listing must be verified directly with the
+nest. The normative OpenAPI document is
+[`spec/openapi/flock.v1.yaml`](spec/openapi/flock.v1.yaml); generated or
+hand-written client types should come from the pinned snapshot.
+
 Insert development demo listings with `make seed` after migrating.
 
 The health checker runs with `serve` and re-verifies every listed nest through
