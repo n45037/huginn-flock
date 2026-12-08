@@ -90,7 +90,7 @@ func (s *Store) SearchNests(ctx context.Context, query SearchQuery) ([]SearchRow
 		text := addArg(query.Text)
 		pattern := addArg("%" + escapeLike(query.Text) + "%")
 		clauses = append(clauses, fmt.Sprintf(
-			`(search_vector @@ plainto_tsquery('simple', %s) OR name ILIKE %s ESCAPE '!' OR coalesce(description, '') ILIKE %s ESCAPE '!')`,
+			`(search_vector @@ plainto_tsquery('simple', %s) OR name ILIKE %s ESCAPE '!' OR description ILIKE %s ESCAPE '!')`,
 			text, pattern, pattern,
 		))
 	}
@@ -112,7 +112,7 @@ func (s *Store) SearchNests(ctx context.Context, query SearchQuery) ([]SearchRow
 		clauses = append(clauses, fmt.Sprintf(`features @> %s::jsonb`, addArg(encoded)))
 	}
 	if query.APIVersion != "" {
-		clauses = append(clauses, fmt.Sprintf(`%s = ANY(api_versions)`, addArg(query.APIVersion)))
+		clauses = append(clauses, fmt.Sprintf(`api_versions @> ARRAY[%s]::text[]`, addArg(query.APIVersion)))
 	}
 
 	var order string

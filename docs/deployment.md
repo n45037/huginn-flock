@@ -55,6 +55,9 @@ go run ./cmd/flock serve
   The migration role must be allowed to create trusted extensions, or the
   operator must pre-create `pg_trgm` in `public` before migrating. Index
   creation can take a lock on a large existing table; schedule it accordingly.
+- `0005_search_last_seen` backfills missing `last_seen_at` values from
+  `created_at` and makes the column `NOT NULL`, so the `last_seen` keyset order
+  is total and cursors cannot skip a page.
 - Never edit an applied migration; add a new file. Restoring a backup is the
   rollback path.
 - Back up before any destructive migration:
