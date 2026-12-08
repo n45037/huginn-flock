@@ -22,6 +22,9 @@ Updated: 2026-12-08 by OpenCode (F08 hardening and release)
   - `TEST_DATABASE_URL=... make test-integration` passes against PostgreSQL 18
     (`internal/store`, `internal/health`, `internal/e2e`).
   - `TEST_DATABASE_URL=... go test -race -count=1 ./...` passes.
+  - `TEST_DATABASE_URL=... make release-check` passes on a clean tree at
+    `489ed9f`: check, integration, race, contract, and Docker build all green
+    (version `489ed9f`, spec `1.0.0-rc.1`).
   - Contract check passes:
     `node ../protocol/scripts/contract-check.mjs --spec spec` →
     spec `1.0.0-rc.1`, 99 golden, 94 invalid, 93 schemas, manifest verified.
@@ -219,7 +222,7 @@ Updated: 2026-12-08 by OpenCode (F08 hardening and release)
   examples, and compose.
 - Verified `make check`, integration, race, contract, Docker build, metrics
   isolation, security headers, rate-limit headers, backup/restore, and
-  benchmarks.
+  benchmarks. `make release-check` passed on a clean tree at `489ed9f`.
 - Commits: `09747a6` plan, `54ac355` metrics, `d16cbee` migrations/backup,
   `5c6ec66` performance, `4687bdd` security, plus this release/hand-off commit.
 
