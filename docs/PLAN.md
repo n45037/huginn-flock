@@ -1,6 +1,6 @@
 # PLAN.md — Huginn Flock
 
-Status: F06 client integration complete
+Status: F06 client integration complete; F07 blocked on protocol federation contract
 Updated: 2026-12-08
 Repository: `huginn-flock`
 
@@ -150,6 +150,10 @@ Conflicts:
 
 ## 9. Federation (later)
 
+Status: blocked on the protocol. v1 explicitly advertises
+`features.federation: false` and defines no peer, attribution, freshness, or
+conflict schema. See `plans/07-federation.md`.
+
 - Opt-in peer table; a flock can pull public listings from another flock.
 - Dedupe by `nest_id`; direct registrations win over peer copies.
 - Attribute the source flock and track freshness.
@@ -177,7 +181,7 @@ Conflicts:
 | M1 Registry | F02: RC snapshot, signed registration, ownership proof |
 | M2 Discovery | F03–F04: health checker and search |
 | M3 Operations | F05–F06: admin/moderation and client integration |
-| M4 Federation | F07: optional peer ingestion |
+| M4 Federation | F07: optional peer ingestion (blocked on protocol) |
 | M5 Release | F08: hardening, backup, load test, release |
 
 ## 12. Chunk index
@@ -190,7 +194,7 @@ Conflicts:
 | F04 Search | complete | `plans/04-search.md` |
 | F05 Admin and moderation | complete | `plans/05-admin-moderation.md` |
 | F06 Client integration | complete | `plans/06-client-integration.md` |
-| F07 Federation | not started | `plans/07-federation.md` (not materialized) |
+| F07 Federation | blocked on protocol | `plans/07-federation.md` |
 | F08 Hardening and release | not started | `plans/08-hardening-release.md` (not materialized) |
 
 Each chunk has 3–5 tasks and must fit in one session. See `AGENTS.md` for the stop rule.
@@ -265,4 +269,10 @@ Still to write with their chunks: federation conflict rules.
   `1.0.0-rc.1`.
 - `plans/01-foundation.md` through `plans/06-client-integration.md` are
   materialized and complete.
-- Start at F07: materialize `plans/07-federation.md` before coding.
+- F07 federation is **blocked on the protocol**: v1 explicitly advertises
+  `features.federation: false`, defines no peer/attribution/freshness schema,
+  and says cross-flock federation requires an additive field or a new major
+  version. `plans/07-federation.md` records the required protocol work; do not
+  code it in this repository first.
+- F08 hardening and release is not started. It can proceed only if the project
+  explicitly defers F07 as post-v1, or after the federation protocol lands.

@@ -1,21 +1,21 @@
 # PROGRESS.md — Huginn Flock
 
-Updated: 2026-12-08 by OpenCode (F06 client integration)
+Updated: 2026-12-08 by OpenCode (F07 federation blocker)
 
 ## Hand-off
 
-- **Last session:** 2026-12-08 — completed F06 client integration: published
-  the client API guide and examples, recorded the no-CORS/native-client
-  decision, hardened and tested the public discovery surface, added a real
-  register → search → detail end-to-end test, and wrote the compatibility
-  matrix.
-- **Current chunk:** F06 — Client integration. **Status: complete.** Do not
-  start F07 in this session.
-- **Next chunk:** F07 — Federation. `plans/07-federation.md` is **not
-  materialized**; materialize it from the master plan before coding. F07 owns
-  the opt-in peer table, peer ingestion and dedupe by `nest_id`, attribution and
-  freshness rules, admin controls, and peer-down/duplicate/stale tests.
-- **Build/test:** green.
+- **Last session:** 2026-12-08 — completed F06 client integration, then
+  attempted to start F07 federation. F07 is **blocked**: the vendored protocol
+  `1.0.0-rc.1` explicitly excludes federation and requires
+  `features.federation` to be `false`. No F07 code was written.
+- **Current chunk:** F07 — Federation. **Status: blocked on `huginn-protocol`.**
+  `plans/07-federation.md` records the blocker and the required protocol work.
+  Do not start F08 in this session.
+- **Exact next task:** decide whether to (a) open a `huginn-protocol` chunk to
+  define federation, or (b) explicitly defer F07 as post-v1 and then start F08
+  hardening/release. Do not invent peer/attribution/freshness fields or flip
+  `features.federation` before the protocol changes.
+- **Build/test:** green; unchanged by the F07 investigation (no code changes).
   - `make check` passes (go vet, golangci-lint v2.15.0 with 0 issues,
     `go test ./...`, build).
   - `TEST_DATABASE_URL=... make test-integration` passes against PostgreSQL 18
@@ -61,6 +61,14 @@ Updated: 2026-12-08 by OpenCode (F06 client integration)
     surface, the no-CORS decision, the e2e test, and the F06 completion state.
   - No wire behavior changed: no endpoint, field, header, status, or schema was
     added or modified. `spec/` is untouched.
+- **F07 blocker:** the protocol snapshot says v1 flocks are independent
+  directories and `features.federation` is `false`; it defines no peer record,
+  signed federation payload, public attribution/freshness field, or conflict
+  rules. The flock cannot implement F07 without a protocol change. The required
+  protocol work is enumerated in `plans/07-federation.md`:
+  advertisement/versioning, peer identity and signatures, attribution and
+  freshness, direct-registration conflict rules, and admin/safety controls.
+  Do not add a hidden ingestion path while advertising federation as false.
 - **What is stubbed or missing:**
   - No `huginn-client` implementation; C07 discovery/invites is a later client
     chunk. F06 proves the flock contract and server flow, not the UI.
@@ -71,16 +79,23 @@ Updated: 2026-12-08 by OpenCode (F06 client integration)
   - CORS is deliberately not implemented. There is no browser client and no
     protocol-defined origin policy. Browser tooling needs a same-origin proxy.
   - The e2e test covers register → search → detail plus unknown and delisted
-    visibility.
-    Update, delete, health transitions, reports, and admin flows have their own
-    unit/integration coverage but are not repeated in the client e2e test.
+    visibility. Update, delete, health transitions, reports, and admin flows
+    have their own unit/integration coverage but are not repeated in the client
+    e2e test.
   - No generated Go/Rust client types are vendored; codegen remains optional
     per the protocol.
   - The vendored `spec/docs/adoption.md` and `spec/docs/compatibility.md` still
     describe the flock as a placeholder. They are immutable at `rc.1`; refresh
     them in `huginn-protocol`, not here.
-  - Federation (F07) and hardening/release (F08) remain.
+  - Federation (F07) is blocked on the protocol, not on flock code. Hardening
+    and release (F08) remains not started.
 - **Traps:**
+  - **Do not implement F07 in this repository before the protocol.** v1 says
+    `features.federation` must be `false` and federation is out of scope. Any
+    peer table, ingestion loop, attribution field, or admin endpoint added now
+    would be invented wire behavior.
+  - Do not flip `features.federation` to `true` in the well-known document to
+    "prepare" for federation; the protocol test and clients expect `false`.
   - `internal/e2e` skips when `TEST_DATABASE_URL` is unset. `make check` is still
     green without PostgreSQL, but it does not prove the e2e flow; run
     `make test-integration` for that.
@@ -139,8 +154,14 @@ Updated: 2026-12-08 by OpenCode (F06 client integration)
     returns a canonical nest URL plus public metadata.
   - The client must still verify a nest directly. A flock cannot prove ongoing
     identity beyond its health checks and stored snapshot.
-  - Federation, cross-flock search, and cross-flock moderation remain out of
-    scope until F07 or later.
+  - Federation is the blocking protocol gap. v1 explicitly says it is out of
+    scope and requires `features.federation: false`. A future protocol chunk
+    must define advertisement/versioning, peer identity and signatures,
+    attribution/freshness, direct-registration conflict rules, and admin/safety
+    controls before F07 can be coded. See `plans/07-federation.md`.
+  - Open product decision: defer F07 as post-v1 and release the v1 scope
+    (F01–F06 + F08), or pause the flock and open a `huginn-protocol` federation
+    chunk first. The flock must not decide this by inventing a wire surface.
 
 ## Current state
 
@@ -158,12 +179,25 @@ Updated: 2026-12-08 by OpenCode (F06 client integration)
 | Admin | working: hashed tokens, capabilities, audit, delist/relist, report queue |
 | Rate limits | working: per-source fixed windows with 429/Retry-After |
 | Client integration | working: client guide, no-CORS policy, e2e client flow, compatibility matrix |
+| Federation | blocked on `huginn-protocol`; no F07 code |
 | Docker image | working |
 | CI | workflow present, not yet run remotely |
 | Current chunk file | `plans/06-client-integration.md` complete |
-| Next chunk file | `plans/07-federation.md` not materialized |
+| Next chunk file | `plans/07-federation.md` created, blocked |
 
 ## Session log
+
+### 2026-12-08 — F07 federation blocked
+- Started F07 by reading the master plan, flock PLAN, and vendored protocol
+  federation rules.
+- Confirmed v1 explicitly excludes federation and requires
+  `features.federation: false`; there is no peer schema, signed federation
+  payload, attribution/freshness field, or conflict rule.
+- Created `plans/07-federation.md` with the blocker, required protocol work,
+  future tasks, and stop rule. No code or wire changes were made.
+- Updated PLAN and PROGRESS to mark F07 blocked and record the product decision:
+  defer F07 as post-v1 and proceed to F08, or open a protocol federation chunk
+  first.
 
 ### 2026-12-08 — F06 client integration
 - Added `plans/06-client-integration.md` with the client publication, HTTP
