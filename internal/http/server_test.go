@@ -179,33 +179,66 @@ func TestWellKnown(t *testing.T) {
 	}
 
 	var doc struct {
-		Name       string          `json:"name"`
-		APIVersion string          `json:"api_version"`
-		Features   map[string]bool `json:"features"`
+		SpecVersion string `json:"spec_version"`
+		Flock       struct {
+			Name        string  `json:"name"`
+			Description *string `json:"description"`
+			PublicURL   string  `json:"public_url"`
+			Software    struct {
+				Name    string `json:"name"`
+				Version string `json:"version"`
+			} `json:"software"`
+		} `json:"flock"`
+		API struct {
+			Versions []string `json:"versions"`
+			BaseURL  string   `json:"base_url"`
+		} `json:"api"`
+		Features map[string]bool `json:"features"`
+		Limits   struct {
+			MaxTags               int `json:"max_tags"`
+			HealthCheckIntervalMS int `json:"health_check_interval_ms"`
+			ReportMaxLength       int `json:"report_max_length"`
+		} `json:"limits"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&doc); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if doc.Name != "Test Flock" {
-		t.Errorf("name = %q, want %q", doc.Name, "Test Flock")
+	if doc.SpecVersion != "1.0.0-rc.1" {
+		t.Errorf("spec_version = %q, want 1.0.0-rc.1", doc.SpecVersion)
 	}
-	if doc.APIVersion != APIVersion {
-		t.Errorf("api_version = %q, want %q", doc.APIVersion, APIVersion)
+	if doc.Flock.Name != "Test Flock" {
+		t.Errorf("flock.name = %q, want %q", doc.Flock.Name, "Test Flock")
+	}
+	if doc.Flock.PublicURL != "http://localhost:8081" {
+		t.Errorf("flock.public_url = %q", doc.Flock.PublicURL)
+	}
+	if doc.Flock.Software.Name != "huginn-flock" {
+		t.Errorf("software.name = %q", doc.Flock.Software.Name)
+	}
+	if len(doc.API.Versions) != 1 || doc.API.Versions[0] != APIVersion {
+		t.Errorf("api.versions = %v", doc.API.Versions)
+	}
+	if doc.API.BaseURL != "http://localhost:8081/api/v1" {
+		t.Errorf("api.base_url = %q", doc.API.BaseURL)
 	}
 	if len(doc.Features) == 0 {
 		t.Error("features must not be empty")
 	}
-	for _, feature := range []string{"registration", "health_checks", "search", "reports", "federation"} {
-		if _, ok := doc.Features[feature]; !ok {
-			t.Errorf("features missing %q", feature)
-		}
+	if doc.Features["reports"] || doc.Features["federation"] {
+		t.Errorf("features = %v, want reports and federation false", doc.Features)
+	}
+	if doc.Limits.MaxTags != 10 || doc.Limits.HealthCheckIntervalMS != 300000 {
+		t.Errorf("limits = %+v", doc.Limits)
 	}
 	if got := resp.Header.Get("Cache-Control"); got != "public, max-age=300" {
 		t.Errorf("cache-control = %q", got)
 	}
+	if got := resp.Header.Get("Huginn-Spec-Version"); got != "1.0.0-rc.1" {
+		t.Errorf("Huginn-Spec-Version = %q", got)
+	}
 }
 
-func TestNotFoundIsJSON(t *testing.T) {
+func TestNotFoundUsesSharedEnvelope(t *testing.T) {
 	app := newTestApp(t, nil)
 
 	resp, err := app.Test(httptest.NewRequest("GET", "/does-not-exist", nil))
@@ -219,5 +252,29 @@ func TestNotFoundIsJSON(t *testing.T) {
 	}
 	if got := resp.Header.Get("Content-Type"); !strings.HasPrefix(got, "application/json") {
 		t.Errorf("content-type = %q, want application/json", got)
+	}
+	if got := resp.Header.Get("Huginn-Spec-Version"); got != "1.0.0-rc.1" {
+		t.Errorf("Huginn-Spec-Version = %q", got)
+	}
+
+	var body struct {
+		Error struct {
+			Code      string         `json:"code"`
+			Message   string         `json:"message"`
+			Details   map[string]any `json:"details"`
+			RequestID string         `json:"request_id"`
+		} `json:"error"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if body.Error.Code != "not_found" {
+		t.Errorf("code = %q, want not_found", body.Error.Code)
+	}
+	if body.Error.Message == "" {
+		t.Error("message must not be empty")
+	}
+	if body.Error.RequestID == "" || body.Error.RequestID != resp.Header.Get("X-Request-ID") {
+		t.Errorf("request_id = %q, header = %q", body.Error.RequestID, resp.Header.Get("X-Request-ID"))
 	}
 }

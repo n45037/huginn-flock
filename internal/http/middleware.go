@@ -17,13 +17,16 @@
 package http
 
 import (
-	"errors"
 	"log/slog"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/gofiber/fiber/v3/middleware/requestid"
 )
+
+func requestIDFromContext(c fiber.Ctx) string {
+	return requestid.FromContext(c)
+}
 
 // requestLogger logs one structured line per request without request bodies,
 // query strings, tokens, or signatures.
@@ -35,16 +38,11 @@ func requestLogger(logger *slog.Logger) fiber.Handler {
 
 		status := c.Response().StatusCode()
 		if err != nil {
-			var fiberErr *fiber.Error
-			if errors.As(err, &fiberErr) {
-				status = fiberErr.Code
-			} else {
-				status = fiber.StatusInternalServerError
-			}
+			status = statusCode(err)
 		}
 
 		attrs := []any{
-			"request_id", requestid.FromContext(c),
+			"request_id", requestIDFromContext(c),
 			"method", c.Method(),
 			"path", c.Path(),
 			"status", status,

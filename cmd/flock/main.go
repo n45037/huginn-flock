@@ -102,12 +102,16 @@ func serve(cfg config.Config, logger *slog.Logger) int {
 	defer db.Close()
 
 	app := flockhttp.New(flockhttp.Options{
-		Name:         cfg.Name,
-		Logger:       logger,
-		Store:        db,
-		ReadTimeout:  cfg.ReadTimeout.Std(),
-		WriteTimeout: cfg.WriteTimeout.Std(),
-		IdleTimeout:  cfg.IdleTimeout.Std(),
+		Name:                cfg.Name,
+		Description:         cfg.Description,
+		PublicURL:           cfg.PublicURL,
+		Version:             version,
+		Logger:              logger,
+		Store:               db,
+		HealthCheckInterval: cfg.HealthCheckInterval.Std(),
+		ReadTimeout:         cfg.ReadTimeout.Std(),
+		WriteTimeout:        cfg.WriteTimeout.Std(),
+		IdleTimeout:         cfg.IdleTimeout.Std(),
 	})
 
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.Address())

@@ -21,6 +21,8 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -49,37 +51,43 @@ func (d Duration) Std() time.Duration {
 
 // Config is the complete flock configuration.
 type Config struct {
-	Env              string   `toml:"env"`
-	Host             string   `toml:"host"`
-	Port             int      `toml:"port"`
-	Name             string   `toml:"name"`
-	DatabaseURL      string   `toml:"database_url"`
-	DBConnectTimeout Duration `toml:"db_connect_timeout"`
-	DBMaxConns       int      `toml:"db_max_conns"`
-	ShutdownTimeout  Duration `toml:"shutdown_timeout"`
-	ReadTimeout      Duration `toml:"read_timeout"`
-	WriteTimeout     Duration `toml:"write_timeout"`
-	IdleTimeout      Duration `toml:"idle_timeout"`
-	LogLevel         string   `toml:"log_level"`
-	LogFormat        string   `toml:"log_format"`
+	Env                 string   `toml:"env"`
+	Host                string   `toml:"host"`
+	Port                int      `toml:"port"`
+	Name                string   `toml:"name"`
+	Description         string   `toml:"description"`
+	PublicURL           string   `toml:"public_url"`
+	DatabaseURL         string   `toml:"database_url"`
+	DBConnectTimeout    Duration `toml:"db_connect_timeout"`
+	DBMaxConns          int      `toml:"db_max_conns"`
+	ShutdownTimeout     Duration `toml:"shutdown_timeout"`
+	ReadTimeout         Duration `toml:"read_timeout"`
+	WriteTimeout        Duration `toml:"write_timeout"`
+	IdleTimeout         Duration `toml:"idle_timeout"`
+	HealthCheckInterval Duration `toml:"health_check_interval"`
+	AllowLoopbackHTTP   bool     `toml:"allow_loopback_http"`
+	LogLevel            string   `toml:"log_level"`
+	LogFormat           string   `toml:"log_format"`
 }
 
 // Defaults returns the baseline configuration used before TOML and environment
 // values are applied.
 func Defaults() Config {
 	return Config{
-		Env:              "development",
-		Host:             "0.0.0.0",
-		Port:             8081,
-		Name:             "Huginn Flock",
-		DBConnectTimeout: Duration(30 * time.Second),
-		DBMaxConns:       10,
-		ShutdownTimeout:  Duration(10 * time.Second),
-		ReadTimeout:      Duration(10 * time.Second),
-		WriteTimeout:     Duration(10 * time.Second),
-		IdleTimeout:      Duration(60 * time.Second),
-		LogLevel:         "info",
-		LogFormat:        "text",
+		Env:                 "development",
+		Host:                "0.0.0.0",
+		Port:                8081,
+		Name:                "Huginn Flock",
+		PublicURL:           "http://localhost:8081",
+		DBConnectTimeout:    Duration(30 * time.Second),
+		DBMaxConns:          10,
+		ShutdownTimeout:     Duration(10 * time.Second),
+		ReadTimeout:         Duration(10 * time.Second),
+		WriteTimeout:        Duration(10 * time.Second),
+		IdleTimeout:         Duration(60 * time.Second),
+		HealthCheckInterval: Duration(5 * time.Minute),
+		LogLevel:            "info",
+		LogFormat:           "text",
 	}
 }
 
@@ -135,11 +143,25 @@ func applyEnv(cfg *Config) error {
 		}
 		*dst = Duration(d)
 	}
+	setBool := func(key string, dst *bool) {
+		v, ok := os.LookupEnv(key)
+		if !ok {
+			return
+		}
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s must be a boolean: %w", key, err))
+			return
+		}
+		*dst = b
+	}
 
 	setString("FLOCK_ENV", &cfg.Env)
 	setString("FLOCK_HOST", &cfg.Host)
 	setInt("FLOCK_PORT", &cfg.Port)
 	setString("FLOCK_NAME", &cfg.Name)
+	setString("FLOCK_DESCRIPTION", &cfg.Description)
+	setString("FLOCK_PUBLIC_URL", &cfg.PublicURL)
 	setString("FLOCK_DATABASE_URL", &cfg.DatabaseURL)
 	setDuration("FLOCK_DB_CONNECT_TIMEOUT", &cfg.DBConnectTimeout)
 	setInt("FLOCK_DB_MAX_CONNS", &cfg.DBMaxConns)
@@ -147,6 +169,8 @@ func applyEnv(cfg *Config) error {
 	setDuration("FLOCK_READ_TIMEOUT", &cfg.ReadTimeout)
 	setDuration("FLOCK_WRITE_TIMEOUT", &cfg.WriteTimeout)
 	setDuration("FLOCK_IDLE_TIMEOUT", &cfg.IdleTimeout)
+	setDuration("FLOCK_HEALTH_CHECK_INTERVAL", &cfg.HealthCheckInterval)
+	setBool("FLOCK_ALLOW_LOOPBACK_HTTP", &cfg.AllowLoopbackHTTP)
 	setString("FLOCK_LOG_LEVEL", &cfg.LogLevel)
 	setString("FLOCK_LOG_FORMAT", &cfg.LogFormat)
 
@@ -165,6 +189,21 @@ func (c Config) Validate() error {
 	}
 	if len(c.Name) > 100 {
 		errs = append(errs, errors.New("name must be at most 100 characters"))
+	}
+	if len(c.Description) > 2000 {
+		errs = append(errs, errors.New("description must be at most 2000 characters"))
+	}
+	if err := validatePublicURL(c.PublicURL); err != nil {
+		errs = append(errs, err)
+	}
+	if c.Env == "production" && strings.HasPrefix(c.PublicURL, "http://") {
+		errs = append(errs, errors.New("public_url must use https in production"))
+	}
+	if c.HealthCheckInterval < Duration(time.Second) || c.HealthCheckInterval > Duration(24*time.Hour) {
+		errs = append(errs, errors.New("health_check_interval must be between 1s and 24h"))
+	}
+	if c.AllowLoopbackHTTP && c.Env == "production" {
+		errs = append(errs, errors.New("allow_loopback_http must not be enabled in production"))
 	}
 	if strings.TrimSpace(c.DatabaseURL) == "" {
 		errs = append(errs, errors.New("database_url must be set (FLOCK_DATABASE_URL)"))
@@ -191,6 +230,42 @@ func (c Config) Validate() error {
 	}
 
 	return errors.Join(errs...)
+}
+
+// validatePublicURL requires the canonical flock base URL used in the
+// well-known document. Plain HTTP is limited to loopback development hosts.
+func validatePublicURL(value string) error {
+	u, err := url.Parse(value)
+	if err != nil {
+		return fmt.Errorf("public_url is invalid: %w", err)
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return errors.New("public_url must be an absolute http or https URL")
+	}
+	if u.Host == "" {
+		return errors.New("public_url must include a host")
+	}
+	if u.User != nil {
+		return errors.New("public_url must not include userinfo")
+	}
+	if u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return errors.New("public_url must not include a query or fragment")
+	}
+	if u.Path != "" && strings.HasSuffix(u.Path, "/") {
+		return errors.New("public_url must not end with a trailing slash")
+	}
+	if u.Scheme == "http" && !isLoopbackHost(u.Hostname()) {
+		return errors.New("public_url must use https unless the host is loopback")
+	}
+	return nil
+}
+
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // Address returns the host:port the server binds to.

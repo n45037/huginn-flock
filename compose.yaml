@@ -43,6 +43,10 @@ services:
       FLOCK_HOST: 0.0.0.0
       FLOCK_PORT: 8081
       FLOCK_NAME: ${FLOCK_NAME:-Huginn Flock}
+      FLOCK_DESCRIPTION: ${FLOCK_DESCRIPTION:-A replaceable public directory of Huginn nests.}
+      FLOCK_PUBLIC_URL: ${FLOCK_PUBLIC_URL:-http://localhost:8081}
+      FLOCK_HEALTH_CHECK_INTERVAL: ${FLOCK_HEALTH_CHECK_INTERVAL:-5m}
+      FLOCK_ALLOW_LOOPBACK_HTTP: ${FLOCK_ALLOW_LOOPBACK_HTTP:-false}
       FLOCK_DATABASE_URL: postgres://${POSTGRES_USER:-flock}:${POSTGRES_PASSWORD:-flock-dev-only}@postgres:5432/${POSTGRES_DB:-flock}?sslmode=disable
       FLOCK_DB_CONNECT_TIMEOUT: 60s
       FLOCK_LOG_FORMAT: json

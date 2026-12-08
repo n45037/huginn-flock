@@ -4,6 +4,11 @@ env = "development"
 host = "0.0.0.0"
 port = 8081
 name = "Huginn Flock"
+description = "A replaceable public directory of Huginn nests."
+
+# Canonical public URL advertised in /.well-known/huginn-flock.json. Use an
+# absolute HTTPS URL in production. Plain HTTP is accepted only for loopback.
+public_url = "http://localhost:8081"
 
 # PostgreSQL 18. Keep credentials in the environment, not in a committed file.
 database_url = "postgres://flock:flock@localhost:5432/flock?sslmode=disable"
@@ -14,6 +19,14 @@ shutdown_timeout = "10s"
 read_timeout = "10s"
 write_timeout = "10s"
 idle_timeout = "60s"
+
+# Advertised health-check period. The default failure threshold is three
+# consecutive failures before a listing becomes unreachable.
+health_check_interval = "5m"
+
+# Development only: allow plain HTTP nest well-known fetches to loopback.
+# Never enable this in production.
+allow_loopback_http = true
 
 log_level = "info"
 log_format = "text"

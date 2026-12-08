@@ -54,6 +54,15 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.LogFormat != "text" {
 		t.Errorf("log format = %q", cfg.LogFormat)
 	}
+	if cfg.PublicURL != "http://localhost:8081" {
+		t.Errorf("public url = %q", cfg.PublicURL)
+	}
+	if cfg.HealthCheckInterval.Std() != 5*time.Minute {
+		t.Errorf("health check interval = %s", cfg.HealthCheckInterval.Std())
+	}
+	if cfg.AllowLoopbackHTTP {
+		t.Error("allow_loopback_http must default to false")
+	}
 }
 
 func TestLoadFileAndEnvOverride(t *testing.T) {
@@ -122,6 +131,40 @@ func TestLoadRejectsInvalidDuration(t *testing.T) {
 	}
 }
 
+func TestLoadRejectsInvalidBool(t *testing.T) {
+	t.Setenv("FLOCK_DATABASE_URL", "postgres://flock/flock")
+	t.Setenv("FLOCK_ALLOW_LOOPBACK_HTTP", "sometimes")
+
+	if _, err := Load(""); err == nil || !strings.Contains(err.Error(), "FLOCK_ALLOW_LOOPBACK_HTTP") {
+		t.Fatalf("error = %v, want FLOCK_ALLOW_LOOPBACK_HTTP error", err)
+	}
+}
+
+func TestLoadPublicURLAndDescription(t *testing.T) {
+	t.Setenv("FLOCK_DATABASE_URL", "postgres://flock/flock")
+	t.Setenv("FLOCK_PUBLIC_URL", "https://flock.example.test")
+	t.Setenv("FLOCK_DESCRIPTION", "A public directory.")
+	t.Setenv("FLOCK_HEALTH_CHECK_INTERVAL", "45s")
+	t.Setenv("FLOCK_ALLOW_LOOPBACK_HTTP", "true")
+
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.PublicURL != "https://flock.example.test" {
+		t.Errorf("public url = %q", cfg.PublicURL)
+	}
+	if cfg.Description != "A public directory." {
+		t.Errorf("description = %q", cfg.Description)
+	}
+	if cfg.HealthCheckInterval.Std() != 45*time.Second {
+		t.Errorf("health check interval = %s", cfg.HealthCheckInterval.Std())
+	}
+	if !cfg.AllowLoopbackHTTP {
+		t.Error("allow_loopback_http = false, want true")
+	}
+}
+
 func TestValidate(t *testing.T) {
 	valid := Defaults()
 	valid.DatabaseURL = "postgres://flock/flock"
@@ -160,6 +203,36 @@ func TestValidate(t *testing.T) {
 			name:   "non-positive shutdown timeout",
 			mutate: func(c *Config) { c.ShutdownTimeout = 0 },
 			want:   "shutdown_timeout",
+		},
+		{
+			name:   "invalid public url scheme",
+			mutate: func(c *Config) { c.PublicURL = "ftp://flock.example.test" },
+			want:   "public_url",
+		},
+		{
+			name:   "non-loopback plain http public url",
+			mutate: func(c *Config) { c.PublicURL = "http://flock.example.test" },
+			want:   "public_url",
+		},
+		{
+			name:   "public url trailing slash",
+			mutate: func(c *Config) { c.PublicURL = "https://flock.example.test/" },
+			want:   "public_url",
+		},
+		{
+			name:   "loopback http in production",
+			mutate: func(c *Config) { c.Env = "production"; c.AllowLoopbackHTTP = true },
+			want:   "allow_loopback_http",
+		},
+		{
+			name:   "health check interval too short",
+			mutate: func(c *Config) { c.HealthCheckInterval = Duration(time.Millisecond) },
+			want:   "health_check_interval",
+		},
+		{
+			name:   "description too long",
+			mutate: func(c *Config) { c.Description = strings.Repeat("x", 2001) },
+			want:   "description",
 		},
 	}
 

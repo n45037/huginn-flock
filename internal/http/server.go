@@ -19,19 +19,25 @@ package http
 
 import (
 	"context"
-	"errors"
 	"log/slog"
-	"net/http"
 	"runtime/debug"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/gofiber/fiber/v3/middleware/recover"
 	"github.com/gofiber/fiber/v3/middleware/requestid"
+
+	"github.com/huginn/huginn-flock/internal/protocol"
 )
 
 // APIVersion is the version of the public flock API served by this binary.
-const APIVersion = "v1"
+const APIVersion = protocol.APIVersion
+
+const (
+	maxListingTags   = 10
+	maxReportDetails = 2000
+)
 
 // Pinger reports whether the backing store is reachable.
 type Pinger interface {
@@ -40,20 +46,28 @@ type Pinger interface {
 
 // Options configures the HTTP server.
 type Options struct {
-	Name         string
-	Logger       *slog.Logger
-	Store        Pinger
-	ReadTimeout  time.Duration
-	WriteTimeout time.Duration
-	IdleTimeout  time.Duration
-	ReadyTimeout time.Duration
+	Name                string
+	Description         string
+	PublicURL           string
+	Version             string
+	Logger              *slog.Logger
+	Store               Pinger
+	HealthCheckInterval time.Duration
+	ReadTimeout         time.Duration
+	WriteTimeout        time.Duration
+	IdleTimeout         time.Duration
+	ReadyTimeout        time.Duration
 }
 
 type server struct {
-	name         string
-	logger       *slog.Logger
-	store        Pinger
-	readyTimeout time.Duration
+	name                string
+	description         string
+	publicURL           string
+	version             string
+	logger              *slog.Logger
+	store               Pinger
+	healthCheckInterval time.Duration
+	readyTimeout        time.Duration
 }
 
 // New builds the Fiber application with routes and middleware.
@@ -66,12 +80,28 @@ func New(opts Options) *fiber.App {
 	if readyTimeout <= 0 {
 		readyTimeout = 2 * time.Second
 	}
+	version := opts.Version
+	if version == "" {
+		version = "dev"
+	}
+	publicURL := strings.TrimSuffix(opts.PublicURL, "/")
+	if publicURL == "" {
+		publicURL = "http://localhost:8081"
+	}
+	healthCheckInterval := opts.HealthCheckInterval
+	if healthCheckInterval <= 0 {
+		healthCheckInterval = 5 * time.Minute
+	}
 
 	s := &server{
-		name:         opts.Name,
-		logger:       logger,
-		store:        opts.Store,
-		readyTimeout: readyTimeout,
+		name:                opts.Name,
+		description:         opts.Description,
+		publicURL:           publicURL,
+		version:             version,
+		logger:              logger,
+		store:               opts.Store,
+		healthCheckInterval: healthCheckInterval,
+		readyTimeout:        readyTimeout,
 	}
 
 	app := fiber.New(fiber.Config{
@@ -83,13 +113,14 @@ func New(opts Options) *fiber.App {
 		ErrorHandler: s.errorHandler,
 	})
 
+	app.Use(specVersionHeader())
 	app.Use(requestid.New())
 	app.Use(requestLogger(logger))
 	app.Use(recover.New(recover.Config{
 		EnableStackTrace: true,
 		StackTraceHandler: func(c fiber.Ctx, recovered any) {
 			logger.Error("panic recovered",
-				"request_id", requestid.FromContext(c),
+				"request_id", requestIDFromContext(c),
 				"panic", recovered,
 				"stack", string(debug.Stack()),
 			)
@@ -121,7 +152,7 @@ func (s *server) readyz(c fiber.Ctx) error {
 
 	if err := s.store.Ping(ctx); err != nil {
 		s.logger.Warn("readiness check failed",
-			"request_id", requestid.FromContext(c),
+			"request_id", requestIDFromContext(c),
 			"error", err,
 		)
 		return c.Status(fiber.StatusServiceUnavailable).JSON(statusResponse{Status: "unavailable"})
@@ -129,68 +160,63 @@ func (s *server) readyz(c fiber.Ctx) error {
 	return c.JSON(statusResponse{Status: "ready"})
 }
 
-type wellKnownFeatures struct {
-	Registration bool `json:"registration"`
-	HealthChecks bool `json:"health_checks"`
-	Search       bool `json:"search"`
-	Reports      bool `json:"reports"`
-	Federation   bool `json:"federation"`
+type softwareInfo struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+}
+
+type flockInfo struct {
+	Name        string        `json:"name"`
+	Description *string       `json:"description"`
+	PublicURL   string        `json:"public_url"`
+	Software    *softwareInfo `json:"software,omitempty"`
+}
+
+type apiInfo struct {
+	Versions []string `json:"versions"`
+	BaseURL  string   `json:"base_url"`
+}
+
+type wellKnownLimits struct {
+	MaxTags               int `json:"max_tags"`
+	HealthCheckIntervalMS int `json:"health_check_interval_ms"`
+	ReportMaxLength       int `json:"report_max_length"`
 }
 
 type wellKnownDocument struct {
-	Name       string            `json:"name"`
-	APIVersion string            `json:"api_version"`
-	Features   wellKnownFeatures `json:"features"`
-}
-
-// wellKnownFeaturesForVersion reports capabilities implemented by this build.
-// Update the flags as chunks land; the document shape is provisional until the
-// protocol repository publishes the flock well-known schema.
-func wellKnownFeaturesForVersion() wellKnownFeatures {
-	return wellKnownFeatures{
-		Registration: false,
-		HealthChecks: false,
-		Search:       false,
-		Reports:      false,
-		Federation:   false,
-	}
+	SpecVersion string          `json:"spec_version"`
+	Flock       flockInfo       `json:"flock"`
+	API         apiInfo         `json:"api"`
+	Features    map[string]bool `json:"features"`
+	Limits      wellKnownLimits `json:"limits"`
 }
 
 func (s *server) wellKnown(c fiber.Ctx) error {
+	var description *string
+	if s.description != "" {
+		description = &s.description
+	}
 	c.Set(fiber.HeaderCacheControl, "public, max-age=300")
 	return c.JSON(wellKnownDocument{
-		Name:       s.name,
-		APIVersion: APIVersion,
-		Features:   wellKnownFeaturesForVersion(),
-	})
-}
-
-type errorResponse struct {
-	Error     string `json:"error"`
-	RequestID string `json:"request_id,omitempty"`
-}
-
-func (s *server) errorHandler(c fiber.Ctx, err error) error {
-	status := fiber.StatusInternalServerError
-	message := http.StatusText(status)
-
-	var fiberErr *fiber.Error
-	if errors.As(err, &fiberErr) {
-		status = fiberErr.Code
-		message = fiberErr.Message
-	}
-	if status >= fiber.StatusInternalServerError {
-		s.logger.Error("request failed",
-			"request_id", requestid.FromContext(c),
-			"method", c.Method(),
-			"path", c.Path(),
-			"error", err,
-		)
-		message = http.StatusText(status)
-	}
-
-	return c.Status(status).JSON(errorResponse{
-		Error:     message,
-		RequestID: requestid.FromContext(c),
+		SpecVersion: protocol.SpecVersion,
+		Flock: flockInfo{
+			Name:        s.name,
+			Description: description,
+			PublicURL:   s.publicURL,
+			Software:    &softwareInfo{Name: "huginn-flock", Version: s.version},
+		},
+		API: apiInfo{
+			Versions: []string{APIVersion},
+			BaseURL:  s.publicURL + "/api/" + APIVersion,
+		},
+		Features: map[string]bool{
+			"reports":    false,
+			"federation": false,
+		},
+		Limits: wellKnownLimits{
+			MaxTags:               maxListingTags,
+			HealthCheckIntervalMS: int(s.healthCheckInterval / time.Millisecond),
+			ReportMaxLength:       maxReportDetails,
+		},
 	})
 }
