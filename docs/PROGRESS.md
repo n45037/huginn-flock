@@ -10,8 +10,9 @@ Updated: 2026-12-08 by OpenCode (F08 hardening and release)
   rate-limit headers, OCI/Docker polish, and a release gate. F07 federation is
   explicitly deferred post-v1 because the protocol says `features.federation`
   must be `false` and defines no federation contract.
-- **Current chunk:** F08 — Hardening and release. **Status: complete.** Do not
-  start a new chunk or F07 code. All planned flock chunks are now done.
+- **Current chunk:** F08 — Hardening and release. **Status: complete.** All
+  non-deferred flock chunks are done. Do not start a new chunk or F07 code;
+  federation is deferred until the protocol defines it.
 - **Exact next task:** human release review, then tag `flock-v0.1.0` and publish
   the image using `docs/release.md`. F07 federation starts only after
   `huginn-protocol` defines the federation contract (see
@@ -224,7 +225,8 @@ Updated: 2026-12-08 by OpenCode (F08 hardening and release)
   isolation, security headers, rate-limit headers, backup/restore, and
   benchmarks. `make release-check` passed on a clean tree at `489ed9f`.
 - Commits: `09747a6` plan, `54ac355` metrics, `d16cbee` migrations/backup,
-  `5c6ec66` performance, `4687bdd` security, plus this release/hand-off commit.
+  `5c6ec66` performance, `4687bdd` security, `489ed9f` release/hand-off,
+  `655dbee` release-check note.
 
 ### 2026-12-08 — F07 federation blocked
 - Started F07 by reading the master plan, flock PLAN, and vendored protocol
