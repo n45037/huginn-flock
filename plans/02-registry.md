@@ -44,7 +44,7 @@ inside `spec/`, this file.
   the active-URL uniqueness and conflict rules. Extend the migration
   integration test.
 
-- [ ] **Task 4 — Signed registry service.** Add `internal/registry` with
+- [x] **Task 4 — Signed registry service.** Add `internal/registry` with
   challenge issuance (43-character base64url, 300 seconds, single-use, hashed at
   rest, bound to action/nest/url, bounded outstanding challenges) and the exact
   canonical signing bytes
