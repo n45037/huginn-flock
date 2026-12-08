@@ -41,7 +41,8 @@ client / nest
 | `internal/verify` | SSRF-safe well-known fetching and schema validation |
 | `internal/health` | Scheduled health checks, status transitions, backoff, metrics |
 | `internal/search` | Public filters, keyset pages, filter-bound cursors (F04) |
-| `internal/admin` | Admin authentication and moderation (F05) |
+| `internal/admin` | Operator auth, moderation, reports, admin cursors (F05) |
+| `internal/ratelimit` | In-memory fixed-window abuse limits (F05) |
 | `internal/federation` | Peer ingestion (F07) |
 | `migrations` | Embedded forward-only SQL |
 | `spec` | Pinned `huginn-protocol` `1.0.0-rc.1` snapshot |
@@ -62,18 +63,24 @@ client / nest
 
 1. Fiber middleware assigns/propagates `X-Request-ID`, sets
    `Huginn-Spec-Version`, logs the request, and recovers panics.
-2. The handler enforces `application/json`, the JSON body limit, and parses the
+2. Per-source rate-limit middleware checks the applicable bucket before the
+   handler or admin authentication runs. Over-limit requests stop at the shared
+   `429 rate_limited` envelope with `Retry-After`.
+3. The handler enforces `application/json`, the JSON body limit, and parses the
    untrusted body.
-3. The registry validates the challenge binding and timestamp, verifies the
+4. The registry validates the challenge binding and timestamp, verifies the
    Ed25519 signature over the documented canonical bytes, and only then
    consumes the challenge.
-4. For register and update, the SSRF-safe client fetches
+5. For register and update, the SSRF-safe client fetches
    `{url}/.well-known/huginn`, validates the schema, and compares `nest.id`,
    `nest.public_url`, and `public_key` with the signed action.
-5. The store applies the change in PostgreSQL inside a transaction.
-6. The handler returns the RC listing JSON or the shared error envelope.
-   Internal errors are logged with the request ID and returned as generic
-   messages; secrets, signatures, and bodies are never logged.
+6. Admin routes resolve the bearer token to a principal and check the route's
+   capability before any moderation query; every admin response is `no-store`.
+7. The store applies the change in PostgreSQL inside a transaction, including
+   its audit row for moderation changes.
+8. The handler returns the RC JSON or the shared error envelope. Internal errors
+   are logged with the request ID and returned as generic messages; secrets,
+   signatures, tokens, report details, and bodies are never logged.
 
 ## Registration
 
@@ -113,8 +120,10 @@ client / nest
   Process-local counters cover cycles, checks, successes, failures, status
   transitions, latency, and claimed queue depth; they are logged as structured
   summaries. A metrics endpoint is F08 work.
-- `CheckNow` and the store trigger are the seam for the F05 admin relist
-  action. There is no anonymous health-check endpoint.
+- `CheckNow` remains a store/service seam for an immediate check; the admin
+  relist flow schedules by setting `next_check_at = now()` rather than blocking
+  the operator response on a network fetch. There is no anonymous health-check
+  endpoint.
 
 ## Search and discovery
 
@@ -141,6 +150,37 @@ client / nest
   `search_vector`, trigram GIN indexes, a JSONB feature index, an array API
   version index, and partial sort indexes for non-delisted rows.
 
+## Admin and moderation
+
+- Operator tokens are provisioned from configuration, hashed with SHA-256 at
+  startup, and stored only as digests in `admin_tokens`. Removing a token from
+  configuration revokes it on the next startup. An empty configuration disables
+  the admin API; no default token exists.
+- `internal/admin` resolves a bearer token by comparing every active digest in
+  constant time. Full `admin` tokens may read and mutate; `read_only` tokens may
+  only use the list endpoints. `internal/http` enforces `401`, `403`, and
+  `Cache-Control: no-store` independently of the service.
+- `GET /api/v1/admin/nests` lists every status, optionally filtered, newest
+  first with `nest_id` as the tie-breaker. `PATCH /api/v1/admin/nests/{nest_id}`
+  delists or relists. Relist clears failure state and sets `next_check_at` so
+  the health worker verifies asynchronously. Both mutations write an
+  `admin_audit` row in the same transaction.
+- `POST /api/v1/nests/{nest_id}/reports` accepts public abuse reports for
+  visible listings. Reasons are bounded snake_case tokens (unknown values
+  accepted), details are bounded and never rendered, and unknown or delisted
+  listings return `404 not_found`. The reporter address is HMAC-SHA256 hashed
+  with a configured salt and never leaves the store. A second open report from
+  the same source and listing inside 24 hours returns `429`.
+- `GET /api/v1/admin/reports` lists the moderation queue and
+  `PATCH /api/v1/admin/reports/{report_id}` moves a report between `open`,
+  `resolved`, and `dismissed`, writing an audit row. Report rows survive listing
+  deletion because there is no foreign key.
+- Admin list pagination uses the same opaque `{items, page}` envelope with
+  filter-bound, 24-hour cursors and `page.prev = null`.
+- Per-source in-memory fixed-window limits cover registration, search/detail,
+  reports (per source and per source plus listing), and admin requests. Limits
+  are per process and reset on restart.
+
 ## Data model
 
 `nests` holds the RC listing snapshot keyed by `nest_id`: canonical URL, name,
@@ -149,9 +189,12 @@ and URLs, feature flags, optional limits and software, status, observation
 timestamps, health failure counters, and `next_check_at`. It also carries a
 generated `search_vector` and the search/filter/sort indexes added in
 `0004_search`. `nest_tags` stores search tags. `registration_challenges` stores
-hashed, expiring, single-use challenges bound to action and URL. Later chunks add
-`reports`, `admin_audit`, `peers`, and `peer_listings`. Delisted nests remain for
-audit but are excluded from public search and from health claims.
+hashed, expiring, single-use challenges bound to action and URL. `admin_tokens`
+stores hashed operator tokens and capabilities; `admin_audit` stores the
+internal moderation trail; `reports` stores abuse reports and deliberately has
+no foreign key to `nests`. Later federation chunks add `peers` and
+`peer_listings`. Delisted nests remain for audit but are excluded from public
+search and from health claims.
 
 ## Configuration and lifecycle
 
@@ -164,6 +207,10 @@ audit but are excluded from public search and from health claims.
 - Health checking is configured by `health_check_interval` (base schedule and
   advertised value), `health_check_workers` (concurrency), and
   `health_failure_threshold` (1 to 10, default 3).
+- Admin tokens come from `[[admin_tokens]]` TOML entries or a single
+  `FLOCK_ADMIN_TOKEN` environment override. `report_hash_salt` is required in
+  production and may be generated per process in development. Per-minute and
+  per-hour rate-limit values have validated defaults.
 - `/healthz` is liveness; `/readyz` pings PostgreSQL and returns 503 on failure.
 - `migrate` applies embedded SQL under a PostgreSQL advisory lock.
 

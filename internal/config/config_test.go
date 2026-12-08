@@ -118,6 +118,19 @@ capabilities = ["read_only"]
 	}
 }
 
+func TestLoadEmptyAdminTokenEnvDisablesAdmin(t *testing.T) {
+	t.Setenv("FLOCK_DATABASE_URL", "postgres://flock/flock")
+	t.Setenv("FLOCK_ADMIN_TOKEN", "")
+
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(cfg.AdminTokens) != 0 {
+		t.Errorf("admin tokens = %d, want none", len(cfg.AdminTokens))
+	}
+}
+
 func TestLoadAdminTokenEnvReplacesFileTokens(t *testing.T) {
 	path := writeConfig(t, `
 database_url = "postgres://flock/flock"

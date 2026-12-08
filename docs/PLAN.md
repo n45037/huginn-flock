@@ -1,6 +1,6 @@
 # PLAN.md — Huginn Flock
 
-Status: F04 search complete
+Status: F05 admin and moderation complete
 Updated: 2026-12-08
 Repository: `huginn-flock`
 
@@ -187,7 +187,7 @@ Conflicts:
 | F02 Registry | complete | `plans/02-registry.md` |
 | F03 Health checker | complete | `plans/03-health.md` |
 | F04 Search | complete | `plans/04-search.md` |
-| F05 Admin and moderation | not started | `plans/05-admin-moderation.md` (not materialized) |
+| F05 Admin and moderation | complete | `plans/05-admin-moderation.md` |
 | F06 Client integration | not started | `plans/06-client-integration.md` (not materialized) |
 | F07 Federation | not started | `plans/07-federation.md` (not materialized) |
 | F08 Hardening and release | not started | `plans/08-hardening-release.md` (not materialized) |
@@ -230,9 +230,9 @@ ADRs in `docs/adr/`:
 - ADR-0003: SSRF policy and the safe well-known client.
 - ADR-0004: Health scheduling, leasing, transitions, and backoff.
 - ADR-0005: Search indexing, keyset pagination, and cursor binding.
+- ADR-0006: Admin authentication, audit, report privacy, and rate limits.
 
-Still to write with their chunks: federation conflict rules and admin
-authentication/audit.
+Still to write with their chunks: federation conflict rules.
 
 ## 16. Current state
 
@@ -249,10 +249,15 @@ authentication/audit.
   parameterized filters, keyset pages with filter-bound 24-hour cursors, public
   list and detail endpoints, empty-state handling, and a development seed
   script.
+- F05 admin and moderation is complete: hashed operator tokens with constant-time
+  comparison, read-only/full capabilities and audit, an internal audit trail,
+  public abuse reports with salted reporter hashes and a 24-hour window,
+  delist/relist with asynchronous health checks, admin listing/report queues,
+  and per-source rate limits with `429 rate_limited`.
 - Git repository is initialized with `origin` at
   `github.com:n45037/huginn-flock`; `main` tracks `origin/main`.
 - `spec/` is the full `huginn-protocol` `1.0.0-rc.1` snapshot; `SPEC_VERSION` is
   `1.0.0-rc.1`.
-- `plans/01-foundation.md` through `plans/04-search.md` are materialized and
-  complete.
-- Start at F05: materialize `plans/05-admin-moderation.md` before coding.
+- `plans/01-foundation.md` through `plans/05-admin-moderation.md` are
+  materialized and complete.
+- Start at F06: materialize `plans/06-client-integration.md` before coding.

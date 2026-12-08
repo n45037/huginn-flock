@@ -29,6 +29,38 @@ exponentially up to 8x, capped at 24 hours.
 `FLOCK_ALLOW_LOOPBACK_HTTP` must stay `false` outside local development:
 it permits SSRF-policy exceptions for loopback nests.
 
+Admin moderation requires at least one operator token. Generate one and put it
+in the environment or a secret manager; never commit it:
+
+```bash
+openssl rand -base64 48
+export FLOCK_ADMIN_TOKEN='<generated token>'
+export FLOCK_REPORT_HASH_SALT='<another generated secret>'
+```
+
+`FLOCK_ADMIN_TOKEN` always grants full `admin` capability. For multiple or
+read-only tokens, use a TOML file:
+
+```toml
+[[admin_tokens]]
+token = "<generated full token>"
+label = "primary"
+capabilities = ["admin"]
+
+[[admin_tokens]]
+token = "<generated read-only token>"
+label = "dashboards"
+capabilities = ["read_only"]
+```
+
+Tokens are hashed into `admin_tokens` at startup; removing one from
+configuration revokes it on the next start. An empty set disables the admin
+API. `report_hash_salt` is required when `FLOCK_ENV=production`; in development
+the process generates an ephemeral salt when it is unset. Rate limits default to
+120 search/min, 30 registration/min, 20 reports/hour, 3 reports per source and
+listing/hour, and 60 admin/min; tune them with the `FLOCK_RATE_LIMIT_*`
+variables.
+
 Without Docker:
 
 ```bash
@@ -58,6 +90,11 @@ go run ./cmd/flock serve
 - `0005_search_last_seen` backfills missing `last_seen_at` values from
   `created_at` and makes the column `NOT NULL`, so the `last_seen` keyset order
   is total and cursors cannot skip a page.
+- `0006_admin` adds `admin_tokens`, `admin_audit`, `reports`, the report and
+  audit indexes, and the admin listing order index. It has no foreign keys from
+  reports to nests, so deleting a listing does not delete moderation history.
+  After migrating, set an admin token before starting the server or the admin
+  API stays disabled.
 - Never edit an applied migration; add a new file. Restoring a backup is the
   rollback path.
 - Back up before any destructive migration:
@@ -117,8 +154,19 @@ Requirements:
   `scripts/seed-dev.sh`) with `FLOCK_DATABASE_URL` set to insert four public
   demo listings and one delisted record. The script refuses to run with
   `FLOCK_ENV=production`.
-- To request an immediate re-check before the admin API exists, make the record
-  due and wait for the next poll:
+- Public reports: `POST /api/v1/nests/{nest_id}/reports` accepts a bounded
+  `reason` and optional `details`, hashes the source address with
+  `report_hash_salt`, and returns `201`. Unknown and delisted listings return
+  `404`; a second open report from the same source and listing inside 24 hours
+  returns `429`.
+- Admin: `GET /api/v1/admin/nests`, `PATCH /api/v1/admin/nests/{nest_id}`,
+  `GET /api/v1/admin/reports`, and `PATCH /api/v1/admin/reports/{report_id}`
+  require `Authorization: Bearer <token>` and always answer `no-store`.
+  Delist is immediate; relist resets failure state and schedules an
+  asynchronous health check. Every mutation writes `admin_audit`; inspect it
+  with SQL, because v1 exposes no audit endpoint.
+- To force a re-check manually without the admin API, make the record due and
+  wait for the next poll:
   `UPDATE nests SET next_check_at = now() WHERE nest_id = 'nst_...';`
 - Health logs: a `health cycle complete` entry reports claimed, checked,
   success and failure counts, and average latency. Per-nest failures log the
@@ -141,7 +189,14 @@ Requirements:
 - [ ] Generate a unique PostgreSQL password and store it in a secret manager.
 - [ ] Set `FLOCK_ENV=production` and `FLOCK_LOG_FORMAT=json`.
 - [ ] Set `FLOCK_PUBLIC_URL` to the canonical HTTPS URL.
+- [ ] Provision at least one high-entropy `FLOCK_ADMIN_TOKEN` (or a TOML
+  `[[admin_tokens]]` set) and a unique `FLOCK_REPORT_HASH_SALT`; both belong in
+  a secret manager.
 - [ ] Keep `FLOCK_ALLOW_LOOPBACK_HTTP=false`.
+- [ ] Restrict `/api/v1/admin` to private networking and review the default
+  per-source rate limits for the expected traffic. Configure proxy-header trust
+  deliberately if the flock sits behind a reverse proxy, or limits will key on
+  the proxy address.
 - [ ] Run `flock migrate` as a deploy step and confirm exit status 0.
 - [ ] Confirm the migration role can create `pg_trgm` in `public`, or
   pre-create the extension before applying `0004_search`.

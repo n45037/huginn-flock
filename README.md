@@ -4,11 +4,13 @@ A replaceable public discovery service for self-hosted Huginn nests.
 A flock stores only public nest metadata: signed listings, health status, and
 search. It is never in the message or media path, and anyone can run their own.
 
-**Status:** F04 search. The flock vendors `huginn-protocol`
+**Status:** F05 admin and moderation. The flock vendors `huginn-protocol`
 `1.0.0-rc.1`, serves the RC well-known document, accepts signed register,
 update, and delete actions, continuously health-checks listings through the
-SSRF-safe client, and serves the public search/detail API with FTS, trigram
-matching, filters, and opaque cursors. Reports and admin moderation land in F05.
+SSRF-safe client, serves the public search/detail API with FTS, trigram
+matching, filters, and opaque cursors, and now offers public abuse reports,
+hashed-token admin moderation, an internal audit trail, and per-source rate
+limits.
 
 ## Quick start
 
@@ -34,7 +36,7 @@ Configuration can also come from TOML: copy `flock.example.toml` to
 `flock.toml` and set `FLOCK_CONFIG=flock.toml`. `FLOCK_*` environment variables
 override TOML values.
 
-## API (F02–F04)
+## API (F02–F05)
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -47,6 +49,35 @@ override TOML values.
 | GET | `/api/v1/nests/{nest_id}` | Fetch one public listing |
 | PUT | `/api/v1/nests/{nest_id}` | Update a signed listing |
 | DELETE | `/api/v1/nests/{nest_id}` | Delete a signed listing (body required) |
+| POST | `/api/v1/nests/{nest_id}/reports` | File a public abuse report |
+| GET | `/api/v1/admin/nests` | List listings for moderation |
+| PATCH | `/api/v1/admin/nests/{nest_id}` | Delist or relist a listing |
+| GET | `/api/v1/admin/reports` | List abuse reports |
+| PATCH | `/api/v1/admin/reports/{report_id}` | Resolve, dismiss, or reopen a report |
+
+Admin routes require `Authorization: Bearer <token>` and return
+`Cache-Control: no-store`. A missing or invalid token returns `401`; a valid
+read-only token receives `403` from mutation routes. Every admin mutation writes
+an internal `admin_audit` row. The public report endpoint never returns reporter
+identity, and a second open report from the same source and listing inside 24
+hours returns `429`.
+
+```bash
+curl -i -X POST localhost:8081/api/v1/nests/nst_01ARZ3NDEKTSV4RRFFQ69G5FAV/reports \
+  -H 'Content-Type: application/json' \
+  -d '{"reason":"spam","details":"Unrelated listing."}'
+curl -i localhost:8081/api/v1/admin/nests -H "Authorization: Bearer $FLOCK_ADMIN_TOKEN"
+curl -i -X PATCH localhost:8081/api/v1/admin/nests/nst_01ARZ3NDEKTSV4RRFFQ69G5FAV \
+  -H "Authorization: Bearer $FLOCK_ADMIN_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"listed":false,"reason":"Repeated impersonation reports."}'
+```
+
+Generate an admin token with `openssl rand -base64 48`; never commit it.
+Tokens are hashed in PostgreSQL and can be revoked by removing them from
+configuration and restarting. `FLOCK_REPORT_HASH_SALT` is required in
+production. Per-source limits cover registration, search, reports, and admin
+requests and answer `429 rate_limited` with `Retry-After`.
 
 The canonical signing bytes, challenge binding, status values, and error
 envelope are defined in `spec/docs/flock.md` and `spec/docs/errors.md`. Public
@@ -100,12 +131,14 @@ schema).
 
 ```text
 cmd/flock/          CLI: serve, migrate, version
+internal/admin/     operator auth, moderation, reports, admin cursors
 internal/config/    TOML + FLOCK_* config
 internal/http/      Fiber routes, middleware, handlers
 internal/id/        ULID generation and validation
 internal/health/    scheduled health checks and backoff
 internal/nesturl/   canonical nest URL validation
 internal/protocol/  pinned protocol version constants
+internal/ratelimit/ in-memory fixed-window abuse limits
 internal/registry/  challenge, signature, register, update, delete
 internal/search/    filters, keyset pages, opaque cursors
 internal/store/     pgx pool, migrations, queries

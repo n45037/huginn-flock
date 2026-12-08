@@ -27,6 +27,31 @@ health_check_interval = "5m"
 health_check_workers = 4
 health_failure_threshold = 3
 
+# Admin moderation tokens. Plaintext stays in this file; the server hashes it
+# before storing. Generate tokens with `openssl rand -base64 48` and keep this
+# file out of git. An empty list disables the admin API.
+#
+# [[admin_tokens]]
+# token = "<generated token>"
+# label = "primary"
+# capabilities = ["admin"]
+#
+# [[admin_tokens]]
+# token = "<generated read-only token>"
+# label = "dashboards"
+# capabilities = ["read_only"]
+
+# HMAC salt for reporter address hashes. Required in production; leave empty in
+# development to generate an ephemeral salt per process.
+report_hash_salt = ""
+
+# Per-source abuse limits.
+rate_limit_search_per_minute = 120
+rate_limit_registration_per_minute = 30
+rate_limit_reports_per_hour = 20
+rate_limit_report_listing_per_hour = 3
+rate_limit_admin_per_minute = 60
+
 # Development only: allow plain HTTP nest well-known fetches to loopback.
 # Never enable this in production.
 allow_loopback_http = true

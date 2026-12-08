@@ -206,15 +206,18 @@ func applyEnv(cfg *Config) error {
 	setString("FLOCK_LOG_LEVEL", &cfg.LogLevel)
 	setString("FLOCK_LOG_FORMAT", &cfg.LogFormat)
 
-	// A single environment token replaces file-configured tokens. This keeps
-	// container provisioning simple while still allowing TOML arrays for
-	// multiple or read-only tokens.
+	// A single environment token replaces file-configured tokens. An explicitly
+	// empty value disables the admin API, matching container provisioning.
 	if v, ok := os.LookupEnv("FLOCK_ADMIN_TOKEN"); ok {
-		cfg.AdminTokens = []AdminToken{{
-			Token:        v,
-			Label:        "env",
-			Capabilities: []string{"admin"},
-		}}
+		if strings.TrimSpace(v) == "" {
+			cfg.AdminTokens = nil
+		} else {
+			cfg.AdminTokens = []AdminToken{{
+				Token:        v,
+				Label:        "env",
+				Capabilities: []string{"admin"},
+			}}
+		}
 	}
 
 	return errors.Join(errs...)

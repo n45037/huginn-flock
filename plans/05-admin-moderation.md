@@ -1,6 +1,6 @@
 # F05 — Admin and moderation
 
-Status: in progress
+Status: complete
 Goal: make the directory safe to operate. Add operator-issued admin bearer
 tokens with hashed storage and constant-time comparison, an internal audit
 trail, delist/relist with an immediate public effect, abuse reports from the
@@ -71,7 +71,7 @@ Read first: `AGENTS.md`, `docs/PLAN.md`, `docs/PROGRESS.md`,
   groups in `main`. Tests cover window expiry, independent keys, `Retry-After`
   rounding, bounded map cleanup, and the HTTP 429 envelope.
 
-- [ ] **Task 5 — Documentation, verification, and hand-off.**
+- [x] **Task 5 — Documentation, verification, and hand-off.**
   Write ADR-0006 for admin token storage, capability checks, audit, and report
   privacy. Update `docs/architecture.md`, `docs/security.md`,
   `docs/deployment.md`, `README.md`, `.env.example`, and `docs/PLAN.md`.

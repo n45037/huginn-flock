@@ -62,8 +62,8 @@ All nest well-known fetches and health checks use one central safe client:
 - Every check repeats the registration well-known fetch through the central
   SSRF-safe client; health code never opens a raw HTTP connection.
 - Checks are claimed from PostgreSQL with a lease. Anonymous callers cannot
-  trigger a fetch; the only immediate-trigger seam is for the authenticated
-  admin relist flow in F05.
+  trigger a fetch; the only immediate-trigger seam is the authenticated admin
+  relist flow.
 - A failed check stores a bounded error and increments a counter; it never
   deletes a listing. Three consecutive failures move `listed` to `unreachable`;
   one success restores `listed`.
@@ -104,21 +104,56 @@ All nest well-known fetches and health checks use one central safe client:
   additive-only.
 - Request bodies are limited to 64 KiB for the JSON API.
 
-## Admin and moderation (F05)
+## Admin and moderation
 
-- Admin tokens are hashed at rest and compared in constant time.
-- No default admin credential is shipped; an unset token disables admin routes.
-- Delist, relist, and report actions are written to `admin_audit`.
-- Delisted nests are hidden from search but retained for abuse handling.
-- Rate-limit admin authentication attempts and log failures without tokens.
+- Admin tokens are configured out of band, hashed with SHA-256 at startup, and
+  stored only as digests in `admin_tokens`. No default admin credential exists;
+  an empty token set disables every admin route.
+- Presented tokens are compared against all active digests with
+  `crypto/subtle.ConstantTimeCompare` and no early exit. Missing or invalid
+  tokens return `401 unauthorized`; valid tokens without the required
+  capability return `403 forbidden`.
+- Full `admin` and narrower `read_only` capabilities are supported, and every
+  admin route checks its own requirement.
+- Every admin response, including `401`, `403`, and `429`, carries
+  `Cache-Control: no-store`. Admin requests are rate-limited before
+  authentication, so failed bearer guesses are bounded too.
+- Delist, relist, and report-status changes write exactly one `admin_audit` row
+  in the same transaction as the change. Audit rows contain the token ID, never
+  the token or its digest.
+- Delisted nests are hidden from public list/detail immediately, cannot
+  re-register or owner-delete, and are never health-checked. Relist resets the
+  failure state and schedules an asynchronous health check; it never performs a
+  blocking fetch in the admin request.
+- A relist whose URL is now owned by another active listing returns
+  `409 conflict`; no state or audit row is changed.
+- Reports are retained when a listing is delisted or deleted. `reports` has no
+  foreign key to `nests` on purpose.
+- Report `reason` is a bounded lowercase snake_case token; unknown v1 values are
+  accepted. `details` is optional, bounded to 2000 characters, stored as
+  untrusted text, and never rendered or logged.
+- The reporter's source address is HMAC-SHA256 hashed with a configured salt.
+  The raw address and hash are never returned by the API or written to logs.
+  The one-open-report-per-source-and-listing 24-hour window returns
+  `429 rate_limited`.
+- Admin list cursors are opaque, filter-bound, and expire after 24 hours. They
+  contain only listing/report keys the admin could already see.
 
 ## Rate limiting
 
-Challenge issuance is bounded per nest today. Per-source and per-URL rate
-limits for registration, updates, reports, admin auth, and search are added in
-F05, with documented `429` responses. Health checks are scheduled from a
-database lease with a bounded worker pool and exponential failure backoff; they
-are never triggered ad hoc by anonymous callers.
+- Registration (`challenges`, register, update, delete), public search/detail,
+  public report creation, and admin requests are rate-limited per source.
+- Report creation also has a per-source-and-listing bucket, in addition to the
+  database-enforced 24-hour duplicate window.
+- Limits are in-memory fixed windows: per process, reset on restart, and bounded
+  in tracked keys. Over-limit requests return `429 rate_limited` with a
+  `Retry-After` header and a `retry_after` detail.
+- The existing per-nest live-challenge cap remains. Health checks are never
+  triggered ad hoc by anonymous callers and are scheduled from a database lease
+  with a bounded worker pool and exponential failure backoff.
+- Behind a reverse proxy, source keys are the proxy address unless proxy-header
+  trust is configured. Deployments must tune limits accordingly; the flock does
+  not trust forwarded headers by default.
 
 ## Secrets and logging
 
@@ -126,10 +161,14 @@ are never triggered ad hoc by anonymous callers.
 - The database URL is read from the environment or a secret manager and is
   never logged, including on connection failure.
 - Logs never include tokens, signatures, challenge values, full request bodies,
-  or query strings.
+  reporter addresses, report details, or query strings.
 - Request logs include request ID, method, path, status, duration, and IP; the
   request ID is returned to clients for correlation.
-- Admin tokens, if configured, live only in hashed form.
+- Admin token plaintext lives only in operator configuration; PostgreSQL stores
+  only SHA-256 digests. Report reporter hashes use HMAC-SHA256 with a configured
+  salt and are never serialized by the API.
+- `report_hash_salt` is required in production; in development the process
+  generates an ephemeral salt when it is unset and logs a warning.
 
 ## Transport and deployment
 
