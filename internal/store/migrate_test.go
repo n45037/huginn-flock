@@ -18,14 +18,8 @@ package store
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
-	"os"
 	"testing"
-	"time"
-
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/huginn/huginn-flock/migrations"
 )
@@ -33,47 +27,8 @@ import (
 // TestMigrate is an integration test. Set TEST_DATABASE_URL to a disposable
 // PostgreSQL 18 database to run it; CI provides one.
 func TestMigrate(t *testing.T) {
-	url := os.Getenv("TEST_DATABASE_URL")
-	if url == "" {
-		t.Skip("TEST_DATABASE_URL is not set")
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-
-	adminPool, err := pgxpool.New(ctx, url)
-	if err != nil {
-		t.Fatalf("connect: %v", err)
-	}
-	t.Cleanup(adminPool.Close)
-	if err := adminPool.Ping(ctx); err != nil {
-		t.Fatalf("ping: %v", err)
-	}
-
-	schema := fmt.Sprintf("flock_test_%d", time.Now().UnixNano())
-	quotedSchema := pgx.Identifier{schema}.Sanitize()
-	if _, err := adminPool.Exec(ctx, "CREATE SCHEMA "+quotedSchema); err != nil {
-		t.Fatalf("create schema: %v", err)
-	}
-	t.Cleanup(func() {
-		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if _, err := adminPool.Exec(cleanupCtx, "DROP SCHEMA "+quotedSchema+" CASCADE"); err != nil {
-			t.Logf("drop schema: %v", err)
-		}
-	})
-
-	poolConfig, err := pgxpool.ParseConfig(url)
-	if err != nil {
-		t.Fatalf("parse config: %v", err)
-	}
-	poolConfig.ConnConfig.RuntimeParams["search_path"] = quotedSchema
-	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
-	if err != nil {
-		t.Fatalf("create pool: %v", err)
-	}
-	t.Cleanup(pool.Close)
-
+	pool := newTestPool(t)
+	ctx := context.Background()
 	logger := slog.New(slog.NewTextHandler(testWriter{t}, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
 	applied, err := Migrate(ctx, pool, migrations.FS, logger)
@@ -102,6 +57,40 @@ func TestMigrate(t *testing.T) {
 		}
 	}
 
+	for _, column := range []string{
+		"spec_version", "api_base_url", "gateway_url", "features",
+		"limits", "software", "verified_at", "last_seen_at",
+		"consecutive_failures", "last_error",
+	} {
+		var exists bool
+		if err := pool.QueryRow(ctx,
+			`SELECT EXISTS (
+				SELECT 1 FROM information_schema.columns
+				WHERE table_schema = current_schema() AND table_name = 'nests' AND column_name = $1
+			)`, column,
+		).Scan(&exists); err != nil {
+			t.Fatalf("check column %s: %v", column, err)
+		}
+		if !exists {
+			t.Errorf("nests.%s was not created", column)
+		}
+	}
+
+	for _, column := range []string{"action", "url"} {
+		var exists bool
+		if err := pool.QueryRow(ctx,
+			`SELECT EXISTS (
+				SELECT 1 FROM information_schema.columns
+				WHERE table_schema = current_schema() AND table_name = 'registration_challenges' AND column_name = $1
+			)`, column,
+		).Scan(&exists); err != nil {
+			t.Fatalf("check challenge column %s: %v", column, err)
+		}
+		if !exists {
+			t.Errorf("registration_challenges.%s was not created", column)
+		}
+	}
+
 	var versions int
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM schema_migrations").Scan(&versions); err != nil {
 		t.Fatalf("count migrations: %v", err)
@@ -109,13 +98,4 @@ func TestMigrate(t *testing.T) {
 	if versions != applied {
 		t.Errorf("schema_migrations = %d, want %d", versions, applied)
 	}
-}
-
-type testWriter struct {
-	t *testing.T
-}
-
-func (w testWriter) Write(p []byte) (int, error) {
-	w.t.Logf("%s", p)
-	return len(p), nil
 }

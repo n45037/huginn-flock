@@ -34,7 +34,7 @@ inside `spec/`, this file.
   `nest.id`, `nest.public_url`, `public_key`, versions, tags, features, limits,
   and software against the signed action.
 
-- [ ] **Task 3 — Registry schema and store.** Add a forward-only migration that
+- [x] **Task 3 — Registry schema and store.** Add a forward-only migration that
   reshapes `nests` to the RC listing (description/icon nullable, `spec_version`,
   api/gateway versions and URLs, features, limits, software, status
   `listed`/`unreachable`/`delisted`, `verified_at`, `last_seen_at`), extends
