@@ -31,9 +31,11 @@ const MaxLastErrorLength = 500
 
 // DueNest is the minimal listing snapshot needed to run a health check.
 type DueNest struct {
-	NestID    string
-	URL       string
-	PublicKey string
+	NestID              string
+	URL                 string
+	PublicKey           string
+	Status              string
+	ConsecutiveFailures int
 }
 
 // HealthResult is the outcome recorded for one health check.
@@ -67,7 +69,7 @@ func (s *Store) ClaimDueNests(ctx context.Context, now time.Time, limit int, lea
 		SET next_check_at = $3
 		FROM due
 		WHERE n.nest_id = due.nest_id
-		RETURNING n.nest_id, n.url, n.public_key
+		RETURNING n.nest_id, n.url, n.public_key, n.status, n.consecutive_failures
 	`, now, limit, now.Add(lease))
 	if err != nil {
 		return nil, fmt.Errorf("claim due nests: %w", err)
@@ -77,7 +79,7 @@ func (s *Store) ClaimDueNests(ctx context.Context, now time.Time, limit int, lea
 	var due []DueNest
 	for rows.Next() {
 		var nest DueNest
-		if err := rows.Scan(&nest.NestID, &nest.URL, &nest.PublicKey); err != nil {
+		if err := rows.Scan(&nest.NestID, &nest.URL, &nest.PublicKey, &nest.Status, &nest.ConsecutiveFailures); err != nil {
 			return nil, fmt.Errorf("scan due nest: %w", err)
 		}
 		due = append(due, nest)

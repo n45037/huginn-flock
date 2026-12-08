@@ -23,7 +23,7 @@ Read first: `AGENTS.md`, `docs/PLAN.md`, `docs/PROGRESS.md`,
   integration tests for claiming, leases, threshold transitions, recovery, and
   delisted immutability.
 
-- [ ] **Task 2 — Health checker service.** Add `internal/health` with a ticker,
+- [x] **Task 2 — Health checker service.** Add `internal/health` with a ticker,
   a bounded worker pool, and an exported one-cycle entry point for tests. Each
   check calls `verify.Verify` with the stored nest ID, URL, and public key —
   never raw HTTP. Implement exponential backoff for unreachable nests, the
