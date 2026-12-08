@@ -41,7 +41,7 @@ Read first: `AGENTS.md`, `docs/PLAN.md`, `docs/PROGRESS.md`,
   advertised `limits.health_check_interval_ms` equal to the configured base
   interval.
 
-- [ ] **Task 4 — Tests and operator documentation.** Extend integration tests
+- [x] **Task 4 — Tests and operator documentation.** Extend integration tests
   to cover the real store/service path, run `go test -race ./...` and the
   PostgreSQL integration suite, and update `docs/architecture.md`,
   `docs/security.md`, `docs/deployment.md`, and `README.md` with health-check

@@ -38,7 +38,7 @@ test:
 
 test-integration:
 	@test -n "$$TEST_DATABASE_URL" || { echo "TEST_DATABASE_URL is required" >&2; exit 1; }
-	TEST_DATABASE_URL="$$TEST_DATABASE_URL" $(GO) test ./internal/store -run TestMigrate -v
+	TEST_DATABASE_URL="$$TEST_DATABASE_URL" $(GO) test -count=1 ./internal/store ./internal/health
 
 lint:
 	$(GO) vet ./...

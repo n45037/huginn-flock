@@ -57,6 +57,21 @@ All nest well-known fetches and health checks use one central safe client:
 - Disable proxies and cookies; never forward client headers.
 - Never return raw fetch errors or bodies to untrusted callers.
 
+## Health checks
+
+- Every check repeats the registration well-known fetch through the central
+  SSRF-safe client; health code never opens a raw HTTP connection.
+- Checks are claimed from PostgreSQL with a lease. Anonymous callers cannot
+  trigger a fetch; the only immediate-trigger seam is for the authenticated
+  admin relist flow in F05.
+- A failed check stores a bounded error and increments a counter; it never
+  deletes a listing. Three consecutive failures move `listed` to `unreachable`;
+  one success restores `listed`.
+- Status writes preserve `delisted` even when an admin delists a record while a
+  check is in flight. Delisted records are never claimed.
+- Failure delays back off exponentially to avoid hammering an offline nest.
+  The advertised interval is the base interval, not a retry guarantee.
+
 ## Replay and input handling
 
 - Challenges are 32 random bytes, single-use, expiring after 300 seconds, and
@@ -82,8 +97,9 @@ All nest well-known fetches and health checks use one central safe client:
 
 Challenge issuance is bounded per nest today. Per-source and per-URL rate
 limits for registration, updates, reports, admin auth, and search are added in
-F05, with documented `429` responses. Health checks are scheduled and capped,
-never triggered ad hoc by anonymous callers.
+F05, with documented `429` responses. Health checks are scheduled from a
+database lease with a bounded worker pool and exponential failure backoff; they
+are never triggered ad hoc by anonymous callers.
 
 ## Secrets and logging
 

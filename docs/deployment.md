@@ -22,7 +22,11 @@ PostgreSQL. Data lives in the `flock-pgdata` volume. The default credentials in
 Set `FLOCK_PUBLIC_URL` to the canonical URL clients use for this flock; it is
 advertised in `/.well-known/huginn-flock.json` and forms the API base URL. Set
 `FLOCK_DESCRIPTION` and `FLOCK_HEALTH_CHECK_INTERVAL` if the defaults do not
-fit. `FLOCK_ALLOW_LOOPBACK_HTTP` must stay `false` outside local development:
+fit. The health checker uses `FLOCK_HEALTH_CHECK_WORKERS` (default 4) and
+`FLOCK_HEALTH_FAILURE_THRESHOLD` (default 3, allowed 1–10). The advertised
+`limits.health_check_interval_ms` is the base interval; failed checks back off
+exponentially up to 8x, capped at 24 hours.
+`FLOCK_ALLOW_LOOPBACK_HTTP` must stay `false` outside local development:
 it permits SSRF-policy exceptions for loopback nests.
 
 Without Docker:
@@ -44,6 +48,8 @@ go run ./cmd/flock serve
   model. F01 exposed no write endpoints, so the tables are expected to be
   empty; the migration still converts any accidental rows. Back up first, as
   with any schema change.
+- `0003_health` adds `next_check_at` and the due index. Existing listings
+  become due immediately; the checker claims them in batches.
 - Never edit an applied migration; add a new file. Restoring a backup is the
   rollback path.
 - Back up before any destructive migration:
@@ -89,6 +95,18 @@ Requirements:
 
 - Health: `/healthz` is liveness and does not touch PostgreSQL; `/readyz`
   checks the pool and returns `503` when the database is unreachable.
+- Nest health: the checker runs with `serve`. It claims due listings from
+  `nests.next_check_at`, verifies each well-known document, and moves records
+  between `listed` and `unreachable`. Three consecutive failures mark a record
+  unreachable; one success restores it. Failures never delete a listing, and a
+  delisted record is never changed.
+- To request an immediate re-check before the admin API exists, make the record
+  due and wait for the next poll:
+  `UPDATE nests SET next_check_at = now() WHERE nest_id = 'nst_...';`
+- Health logs: a `health cycle complete` entry reports claimed, checked,
+  success and failure counts, and average latency. Per-nest failures log the
+  nest ID, new status, failure count, and fetch error. No tokens or request
+  bodies are logged.
 - Logs: JSON in production via `FLOCK_LOG_FORMAT=json`; request logs contain
   method, path, status, duration, IP, and request ID, never tokens or bodies.
 - Shutdown: SIGTERM drains connections for up to `shutdown_timeout`.
@@ -108,6 +126,8 @@ Requirements:
 - [ ] Set `FLOCK_PUBLIC_URL` to the canonical HTTPS URL.
 - [ ] Keep `FLOCK_ALLOW_LOOPBACK_HTTP=false`.
 - [ ] Run `flock migrate` as a deploy step and confirm exit status 0.
+- [ ] Tune `FLOCK_HEALTH_CHECK_INTERVAL`, workers, and failure threshold to the
+  flock size; keep the protocol default threshold of 3 unless there is a reason.
 - [ ] Verify `pg_dump`/restore and the backup retention policy.
 - [ ] Terminate TLS at the proxy and restrict PostgreSQL to private networks.
 - [ ] Confirm no `.env`, `flock.toml`, dumps, or tokens are committed.

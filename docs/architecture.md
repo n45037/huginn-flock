@@ -18,7 +18,7 @@ client / nest
    |-- handlers: meta, registry (F02), search (F04), reports/admin (F05)
    |-- registry: challenge + Ed25519 ownership proof (F02)
    |-- verify: SSRF-safe well-known client (F02)
-   |-- health: background checker (F03)
+   |-- health: scheduled worker pool, transitions, metrics (F03)
      |
      v
  PostgreSQL 18
@@ -38,7 +38,7 @@ client / nest
 | `internal/registry` | Challenges, canonical bytes, signed register/update/delete |
 | `internal/store` | pgx pool, migrations, listing and challenge queries |
 | `internal/verify` | SSRF-safe well-known fetching and schema validation |
-| `internal/health` | Background health checking (F03) |
+| `internal/health` | Scheduled health checks, status transitions, backoff, metrics |
 | `internal/search` | Parameterized search queries (F04) |
 | `internal/admin` | Admin authentication and moderation (F05) |
 | `internal/federation` | Peer ingestion (F07) |
@@ -89,24 +89,54 @@ client / nest
 - Key rotation happens in place. A URL change requires the current listing key;
   a URL and key cannot change in one action.
 
+## Health checking
+
+- The schedule is stored in PostgreSQL (`nests.next_check_at`), not process
+  memory. A restart or a second replica resumes the same schedule.
+- Each cycle claims due, non-delisted listings with `FOR UPDATE SKIP LOCKED`
+  and a short lease, so workers and replicas never check the same record at
+  once and a crashed worker's record becomes due again.
+- Every check calls `internal/verify.Verify` with the stored nest ID, canonical
+  URL, and public key. It revalidates the schema and identity through the same
+  SSRF-safe client used at registration.
+- Three consecutive failures move `listed` to `unreachable`; one success moves
+  `unreachable` back to `listed`, refreshes `verified_at`/`last_seen_at`, and
+  clears the failure state. Failures never delete a listing and never change a
+  `delisted` record.
+- Failed checks back off exponentially (2x, 4x, 8x the base interval, capped at
+  24 hours). Success returns to the base interval.
+- The checker polls every 30 seconds (or the base interval when shorter) and
+  drains full batches immediately. It uses the configured worker pool and stops
+  with the server context before the database pool closes.
+- The base interval is advertised as `limits.health_check_interval_ms`.
+  Process-local counters cover cycles, checks, successes, failures, status
+  transitions, latency, and claimed queue depth; they are logged as structured
+  summaries. A metrics endpoint is F08 work.
+- `CheckNow` and the store trigger are the seam for the F05 admin relist
+  action. There is no anonymous health-check endpoint.
+
 ## Data model
 
 `nests` holds the RC listing snapshot keyed by `nest_id`: canonical URL, name,
 nullable description and icon, spec version, public key, API/gateway versions
 and URLs, feature flags, optional limits and software, status, observation
-timestamps, and health failure counters. `nest_tags` stores search tags.
-`registration_challenges` stores hashed, expiring, single-use challenges bound
-to action and URL. Later chunks add `reports`, `admin_audit`, `peers`, and
-`peer_listings`. Delisted nests remain for audit but are excluded from public
-search.
+timestamps, health failure counters, and `next_check_at`. `nest_tags` stores
+search tags. `registration_challenges` stores hashed, expiring, single-use
+challenges bound to action and URL. Later chunks add `reports`, `admin_audit`,
+`peers`, and `peer_listings`. Delisted nests remain for audit but are excluded
+from public search and from health claims.
 
 ## Configuration and lifecycle
 
 - Config loads defaults, then optional TOML (`FLOCK_CONFIG`), then `FLOCK_*`
   environment overrides. Validation fails fast on unsafe values, including a
   non-HTTPS production `public_url` or loopback HTTP in production.
-- `serve` waits for PostgreSQL up to `db_connect_timeout`, starts Fiber with
-  request timeouts, and drains on SIGTERM for up to `shutdown_timeout`.
+- `serve` waits for PostgreSQL up to `db_connect_timeout`, starts the health
+  checker, starts Fiber with request timeouts, and drains both on SIGTERM for
+  up to `shutdown_timeout`.
+- Health checking is configured by `health_check_interval` (base schedule and
+  advertised value), `health_check_workers` (concurrency), and
+  `health_failure_threshold` (1 to 10, default 3).
 - `/healthz` is liveness; `/readyz` pings PostgreSQL and returns 503 on failure.
 - `migrate` applies embedded SQL under a PostgreSQL advisory lock.
 

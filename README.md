@@ -4,10 +4,10 @@ A replaceable public discovery service for self-hosted Huginn nests.
 A flock stores only public nest metadata: signed listings, health status, and
 search. It is never in the message or media path, and anyone can run their own.
 
-**Status:** F02 registry. The flock vendors `huginn-protocol` `1.0.0-rc.1`,
-serves the RC well-known document, and accepts signed register, update, and
-delete actions. Health checking, search, reports, and admin moderation land in
-F03–F05.
+**Status:** F03 health checker. The flock vendors `huginn-protocol`
+`1.0.0-rc.1`, serves the RC well-known document, accepts signed register,
+update, and delete actions, and continuously health-checks listings through the
+SSRF-safe client. Search, reports, and admin moderation land in F04–F05.
 
 ## Quick start
 
@@ -47,7 +47,13 @@ override TOML values.
 
 The canonical signing bytes, challenge binding, status values, and error
 envelope are defined in `spec/docs/flock.md` and `spec/docs/errors.md`. Later
-chunks add public search/detail, health checks, reports, and admin routes.
+chunks add public search/detail, reports, and admin routes.
+
+The health checker runs with `serve` and re-verifies every listed nest through
+the same SSRF-safe client. Three consecutive failures move a listing to
+`unreachable`; one success restores it. Failures never delete a listing and
+never change a delisted record. The base interval is advertised in
+`limits.health_check_interval_ms`; failed checks back off exponentially.
 
 The flock fetches `{url}/.well-known/huginn` through the SSRF-safe client. Plain
 HTTP loopback nests work only when `FLOCK_ALLOW_LOOPBACK_HTTP=true`; never set
@@ -68,8 +74,9 @@ make tools      # install golangci-lint
 docker compose up -d postgres   # database only
 ```
 
-`make test-integration` runs the PostgreSQL migration test and requires
-`TEST_DATABASE_URL` (the test creates and drops a temporary schema).
+`make test-integration` runs the PostgreSQL store and health integration tests
+and requires `TEST_DATABASE_URL` (each test creates and drops a temporary
+schema).
 
 ## Repository layout
 
@@ -78,6 +85,7 @@ cmd/flock/          CLI: serve, migrate, version
 internal/config/    TOML + FLOCK_* config
 internal/http/      Fiber routes, middleware, handlers
 internal/id/        ULID generation and validation
+internal/health/    scheduled health checks and backoff
 internal/nesturl/   canonical nest URL validation
 internal/protocol/  pinned protocol version constants
 internal/registry/  challenge, signature, register, update, delete
