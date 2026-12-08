@@ -238,7 +238,9 @@ search and from health claims.
   process serves Prometheus metrics on a separate listener; the public API never
   exposes `/metrics`. Bind it to a private interface or firewall it.
 - `/healthz` is liveness; `/readyz` pings PostgreSQL and returns 503 on failure.
-- `migrate` applies embedded SQL under a PostgreSQL advisory lock.
+- `migrate` applies embedded SQL under a PostgreSQL advisory lock and records a
+  SHA-256 checksum for each applied file in `schema_migrations`. Editing an
+  applied migration is refused; add a new forward-only migration.
 
 ## Versioning
 

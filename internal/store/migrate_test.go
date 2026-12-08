@@ -19,7 +19,9 @@ package store
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/huginn/huginn-flock/migrations"
 )
@@ -98,4 +100,65 @@ func TestMigrate(t *testing.T) {
 	if versions != applied {
 		t.Errorf("schema_migrations = %d, want %d", versions, applied)
 	}
+}
+
+func TestMigrateChecksumProtectsAppliedFiles(t *testing.T) {
+	ctx := context.Background()
+	logger := slog.New(slog.NewTextHandler(testWriter{t}, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
+	t.Run("changed migration fails", func(t *testing.T) {
+		pool := newTestPool(t)
+		fsys := fstest.MapFS{
+			"0001_checksum.sql": &fstest.MapFile{
+				Data: []byte("CREATE TABLE checksum_probe (id INTEGER);"),
+			},
+		}
+		applied, err := Migrate(ctx, pool, fsys, logger)
+		if err != nil {
+			t.Fatalf("first migrate: %v", err)
+		}
+		if applied != 1 {
+			t.Fatalf("applied = %d, want 1", applied)
+		}
+
+		fsys["0001_checksum.sql"].Data = []byte("CREATE TABLE checksum_probe (id BIGINT);")
+		if _, err := Migrate(ctx, pool, fsys, logger); err == nil ||
+			!strings.Contains(err.Error(), "changed after it was applied") {
+			t.Fatalf("changed migration error = %v, want checksum mismatch", err)
+		}
+	})
+
+	t.Run("null checksum is backfilled once", func(t *testing.T) {
+		pool := newTestPool(t)
+		fsys := fstest.MapFS{
+			"0001_checksum.sql": &fstest.MapFile{
+				Data: []byte("CREATE TABLE checksum_probe (id INTEGER);"),
+			},
+		}
+		if _, err := Migrate(ctx, pool, fsys, logger); err != nil {
+			t.Fatalf("first migrate: %v", err)
+		}
+		if _, err := pool.Exec(ctx,
+			"UPDATE schema_migrations SET checksum = NULL WHERE version = '0001_checksum'",
+		); err != nil {
+			t.Fatalf("clear checksum: %v", err)
+		}
+
+		applied, err := Migrate(ctx, pool, fsys, logger)
+		if err != nil {
+			t.Fatalf("backfill migrate: %v", err)
+		}
+		if applied != 0 {
+			t.Fatalf("backfill applied = %d, want 0", applied)
+		}
+		var checksum []byte
+		if err := pool.QueryRow(ctx,
+			"SELECT checksum FROM schema_migrations WHERE version = '0001_checksum'",
+		).Scan(&checksum); err != nil {
+			t.Fatalf("read checksum: %v", err)
+		}
+		if len(checksum) == 0 {
+			t.Fatal("checksum was not backfilled")
+		}
+	})
 }

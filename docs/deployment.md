@@ -95,21 +95,30 @@ go run ./cmd/flock serve
   reports to nests, so deleting a listing does not delete moderation history.
   After migrating, set an admin token before starting the server or the admin
   API stays disabled.
+- `schema_migrations` stores a SHA-256 checksum for every applied migration.
+  Editing an applied file is refused; add a new forward-only migration instead.
+  Databases created before checksums existed are backfilled once on the next
+  `flock migrate`, with a warning.
 - Never edit an applied migration; add a new file. Restoring a backup is the
   rollback path.
 - Back up before any destructive migration:
 
 ```bash
-pg_dump --format=custom --file=flock-$(date +%Y%m%d-%H%M%S).dump "$FLOCK_DATABASE_URL"
+FLOCK_DATABASE_URL='postgres://flock:...@localhost:5432/flock' make backup
 ```
 
-Restore into an empty database:
+The script writes a mode-0600 custom dump to `$FLOCK_BACKUP_DIR` or
+`$HOME/flock-backups` and prints its path. To restore into a verified empty
+database:
 
 ```bash
-createdb -h localhost -U flock flock_restored
-pg_restore --dbname=postgres://flock:...@localhost:5432/flock_restored flock-YYYYmmdd-HHMMSS.dump
+FLOCK_DATABASE_URL='postgres://flock:...@localhost:5432/flock_restored' \
+FLOCK_RESTORE_CONFIRM=restore \
+make restore DUMP=/secure/backups/flock-YYYYmmdd-HHMMSS.dump
 ```
 
+Restore is destructive (`--clean --if-exists --single-transaction`). Never point
+it at the source database or a production database without a verified backup.
 Keep dumps outside the repository and encrypt them at rest.
 
 ## TLS

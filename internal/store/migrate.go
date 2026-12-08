@@ -17,7 +17,10 @@
 package store
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -26,6 +29,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -63,6 +67,13 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS, logger *slog.L
 	`); err != nil {
 		return 0, fmt.Errorf("create schema_migrations: %w", err)
 	}
+	// Existing databases created before checksums existed get the column in
+	// place; a one-time backfill below records their current files.
+	if _, err := conn.Exec(ctx,
+		"ALTER TABLE schema_migrations ADD COLUMN IF NOT EXISTS checksum BYTEA",
+	); err != nil {
+		return 0, fmt.Errorf("add schema_migrations.checksum: %w", err)
+	}
 
 	files, err := fs.Glob(fsys, "*.sql")
 	if err != nil {
@@ -73,24 +84,41 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS, logger *slog.L
 	applied := 0
 	for _, name := range files {
 		version := strings.TrimSuffix(path.Base(name), ".sql")
-
-		var exists bool
-		if err := conn.QueryRow(ctx,
-			"SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = $1)",
-			version,
-		).Scan(&exists); err != nil {
-			return applied, fmt.Errorf("check migration %s: %w", version, err)
+		body, err := fs.ReadFile(fsys, name)
+		if err != nil {
+			return applied, fmt.Errorf("read migration %s: %w", version, err)
 		}
-		if exists {
+		sum := sha256.Sum256(body)
+
+		var stored []byte
+		err = conn.QueryRow(ctx,
+			"SELECT checksum FROM schema_migrations WHERE version = $1",
+			version,
+		).Scan(&stored)
+		switch {
+		case err == nil:
+			if len(stored) == 0 {
+				if _, err := conn.Exec(ctx,
+					"UPDATE schema_migrations SET checksum = $2 WHERE version = $1",
+					version, sum[:],
+				); err != nil {
+					return applied, fmt.Errorf("backfill checksum for migration %s: %w", version, err)
+				}
+				if logger != nil {
+					logger.Warn("backfilled migration checksum", "version", version)
+				}
+			} else if !bytes.Equal(stored, sum[:]) {
+				return applied, fmt.Errorf(
+					"migration %s changed after it was applied; add a new migration instead",
+					version,
+				)
+			}
 			if logger != nil {
 				logger.Debug("migration already applied", "version", version)
 			}
 			continue
-		}
-
-		body, err := fs.ReadFile(fsys, name)
-		if err != nil {
-			return applied, fmt.Errorf("read migration %s: %w", version, err)
+		case !errors.Is(err, pgx.ErrNoRows):
+			return applied, fmt.Errorf("check migration %s: %w", version, err)
 		}
 
 		tx, err := conn.Begin(ctx)
@@ -103,8 +131,8 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS, logger *slog.L
 			return applied, fmt.Errorf("apply migration %s: %w", version, err)
 		}
 		if _, err := tx.Exec(ctx,
-			"INSERT INTO schema_migrations (version) VALUES ($1)",
-			version,
+			"INSERT INTO schema_migrations (version, checksum) VALUES ($1, $2)",
+			version, sum[:],
 		); err != nil {
 			_ = tx.Rollback(ctx)
 			return applied, fmt.Errorf("record migration %s: %w", version, err)

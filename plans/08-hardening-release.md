@@ -27,7 +27,7 @@ Read first: `AGENTS.md`, `docs/PLAN.md`, `docs/PROGRESS.md`,
   health snapshot updates, and disabled default. Update architecture,
   deployment, and configuration docs.
 
-- [ ] **Task 2 — Migration checksums and backup/restore tooling.**
+- [x] **Task 2 — Migration checksums and backup/restore tooling.**
   Extend `schema_migrations` with a SHA-256 `checksum` column (idempotently, so
   existing databases upgrade in place). Record a checksum for each applied
   migration and refuse to start if a previously applied migration file changed;

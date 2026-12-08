@@ -129,6 +129,8 @@ make lint       # go vet + golangci-lint
 make check      # lint + test + build
 make migrate    # apply embedded migrations
 make seed       # insert development demo listings (never production)
+make backup     # write a custom PostgreSQL dump (OUT=dir optional)
+make restore    # restore a dump (DUMP=path, FLOCK_RESTORE_CONFIRM=restore)
 make sync-spec  # refresh the full pinned protocol snapshot
 make contract-check  # verify spec/ against the sibling protocol checkout
 make tools      # install golangci-lint
@@ -158,7 +160,7 @@ internal/store/     pgx pool, migrations, queries
 internal/verify/    SSRF-safe well-known client
 internal/logging/   slog setup
 migrations/         embedded forward-only SQL
-scripts/            protocol sync and development seed helpers
+scripts/            backup, restore, protocol sync, and development seed helpers
 spec/               pinned huginn-protocol 1.0.0-rc.1 snapshot
 docs/               plan, progress, architecture, security, deployment, ADRs
 plans/              one chunk per session

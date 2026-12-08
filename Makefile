@@ -22,7 +22,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 GOLANGCI_LINT_VERSION ?= v2.15.0
 GOLANGCI_LINT ?= $(shell command -v golangci-lint 2>/dev/null || echo "$$($(GO) env GOPATH)/bin/golangci-lint")
 
-.PHONY: all dev build test test-integration lint check migrate seed sync-spec contract-check tools clean
+.PHONY: all dev build test test-integration lint check migrate seed backup restore sync-spec contract-check tools clean
 
 all: check
 
@@ -44,6 +44,7 @@ lint:
 	$(GO) vet ./...
 	@test -x "$(GOLANGCI_LINT)" || { echo "golangci-lint not found; run make tools" >&2; exit 1; }
 	"$(GOLANGCI_LINT)" run
+	@for script in scripts/*.sh; do sh -n "$$script" || exit 1; done
 
 check: lint test build
 
@@ -52,6 +53,12 @@ migrate:
 
 seed:
 	./scripts/seed-dev.sh
+
+backup:
+	./scripts/backup.sh $(OUT)
+
+restore:
+	./scripts/restore.sh $(DUMP)
 
 sync-spec:
 	./scripts/sync-spec.sh
