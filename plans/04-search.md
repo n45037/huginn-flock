@@ -35,7 +35,7 @@ this file.
   malformed input, invalid parameters, and page construction from the
   `limit + 1` probe.
 
-- [ ] **Task 3 — Public list and detail HTTP routes.** Add
+- [x] **Task 3 — Public list and detail HTTP routes.** Add
   `GET /api/v1/nests` and `GET /api/v1/nests/{nest_id}`. Parse and validate
   `q` (trimmed, 1–200 characters), repeatable `tag` (max 10) and `feature`
   (max 32), `api_version`, `sort`, `limit` (1–100, default 50), and `cursor`.

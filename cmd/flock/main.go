@@ -34,6 +34,7 @@ import (
 	flockhttp "github.com/huginn/huginn-flock/internal/http"
 	"github.com/huginn/huginn-flock/internal/logging"
 	"github.com/huginn/huginn-flock/internal/registry"
+	"github.com/huginn/huginn-flock/internal/search"
 	"github.com/huginn/huginn-flock/internal/store"
 	"github.com/huginn/huginn-flock/internal/verify"
 	"github.com/huginn/huginn-flock/migrations"
@@ -122,6 +123,7 @@ func serve(cfg config.Config, logger *slog.Logger) int {
 		FailureThreshold: cfg.HealthFailureThreshold,
 		Workers:          cfg.HealthCheckWorkers,
 	})
+	searchService := search.New(search.Options{Store: db})
 	healthDone := make(chan struct{})
 	go func() {
 		defer close(healthDone)
@@ -136,6 +138,7 @@ func serve(cfg config.Config, logger *slog.Logger) int {
 		Logger:              logger,
 		Store:               db,
 		Registry:            registryService,
+		Search:              searchService,
 		HealthCheckInterval: cfg.HealthCheckInterval.Std(),
 		ReadTimeout:         cfg.ReadTimeout.Std(),
 		WriteTimeout:        cfg.WriteTimeout.Std(),

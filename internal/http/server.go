@@ -30,6 +30,7 @@ import (
 
 	"github.com/huginn/huginn-flock/internal/protocol"
 	"github.com/huginn/huginn-flock/internal/registry"
+	"github.com/huginn/huginn-flock/internal/search"
 	"github.com/huginn/huginn-flock/internal/store"
 )
 
@@ -40,6 +41,12 @@ type Registry interface {
 	Update(ctx context.Context, pathNestID string, action registry.SignedAction) (*store.Nest, error)
 	Delete(ctx context.Context, pathNestID string, action registry.SignedAction) error
 	RetryAfter() time.Duration
+}
+
+// Search is the public discovery surface the HTTP layer needs.
+type Search interface {
+	Search(ctx context.Context, params search.Params) (search.Page, error)
+	Get(ctx context.Context, nestID string) (*store.Nest, error)
 }
 
 // APIVersion is the version of the public flock API served by this binary.
@@ -64,6 +71,7 @@ type Options struct {
 	Logger              *slog.Logger
 	Store               Pinger
 	Registry            Registry
+	Search              Search
 	HealthCheckInterval time.Duration
 	ReadTimeout         time.Duration
 	WriteTimeout        time.Duration
@@ -79,6 +87,7 @@ type server struct {
 	logger              *slog.Logger
 	store               Pinger
 	registry            Registry
+	search              Search
 	healthCheckInterval time.Duration
 	readyTimeout        time.Duration
 }
@@ -114,6 +123,7 @@ func New(opts Options) *fiber.App {
 		logger:              logger,
 		store:               opts.Store,
 		registry:            opts.Registry,
+		search:              opts.Search,
 		healthCheckInterval: healthCheckInterval,
 		readyTimeout:        readyTimeout,
 	}
@@ -147,6 +157,8 @@ func New(opts Options) *fiber.App {
 
 	app.Post("/api/v1/challenges", s.createChallenge)
 	app.Post("/api/v1/nests", s.registerNest)
+	app.Get("/api/v1/nests", s.listNests)
+	app.Get("/api/v1/nests/:nest_id", s.getNest)
 	app.Put("/api/v1/nests/:nest_id", s.updateNest)
 	app.Delete("/api/v1/nests/:nest_id", s.deleteNest)
 

@@ -231,6 +231,15 @@ func validateFeature(value string) bool {
 	return featurePattern.MatchString(value)
 }
 
+// ValidTag reports whether value is an accepted lowercase tag slug.
+func ValidTag(value string) bool { return validateTag(value) }
+
+// ValidFeature reports whether value is an accepted feature flag name.
+func ValidFeature(value string) bool { return validateFeature(value) }
+
+// ValidAPIVersion reports whether value is an accepted REST API version.
+func ValidAPIVersion(value string) bool { return apiVersionPattern.MatchString(value) }
+
 // canonicalValues validates, de-duplicates, and sorts a repeatable filter so
 // equivalent requests produce the same cursor fingerprint.
 func canonicalValues(values []string, valid func(string) bool) ([]string, error) {
@@ -324,7 +333,7 @@ func (s *Service) decodeCursor(params Params) (*store.SearchKey, error) {
 func filterFingerprint(params Params) string {
 	hash := sha256.New()
 	write := func(value string) {
-		fmt.Fprintf(hash, "%d:%s\n", len(value), value)
+		_, _ = fmt.Fprintf(hash, "%d:%s\n", len(value), value)
 	}
 	write(cursorEndpoint)
 	write(string(params.Sort))
