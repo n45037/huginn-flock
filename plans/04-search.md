@@ -15,7 +15,7 @@ this file.
 
 ## Tasks (5 max)
 
-- [ ] **Task 1 — Search schema and store queries.** Add a forward-only
+- [x] **Task 1 — Search schema and store queries.** Add a forward-only
   `0004_search` migration: the `pg_trgm` extension, a generated `search_vector`
   (name weight A, description weight B) with a GIN index, trigram GIN indexes on
   name and description, GIN indexes on `features` and `api_versions`, a

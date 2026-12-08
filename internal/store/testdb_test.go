@@ -68,7 +68,9 @@ func newTestPool(t *testing.T) *pgxpool.Pool {
 	if err != nil {
 		t.Fatalf("parse config: %v", err)
 	}
-	poolConfig.ConnConfig.RuntimeParams["search_path"] = quotedSchema
+	// The pg_trgm extension is database-wide and lives in public; disposable
+	// test schemas must still be able to resolve its operator classes.
+	poolConfig.ConnConfig.RuntimeParams["search_path"] = quotedSchema + ", public"
 	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
 	if err != nil {
 		t.Fatalf("create pool: %v", err)

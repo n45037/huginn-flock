@@ -314,22 +314,29 @@ func (s *Store) DeleteNest(ctx context.Context, nestID string) error {
 	return nil
 }
 
-const selectNest = `
-	SELECT nest_id, url, name, description, icon_url, spec_version, public_key,
-	       api_versions, api_base_url, gateway_versions, gateway_url,
-	       features, limits, software, status,
-	       COALESCE(verified_at, created_at), COALESCE(last_seen_at, created_at),
-	       created_at, updated_at, next_check_at, consecutive_failures, last_error
-	FROM nests`
+const nestColumns = `
+	nest_id, url, name, description, icon_url, spec_version, public_key,
+	api_versions, api_base_url, gateway_versions, gateway_url,
+	features, limits, software, status,
+	COALESCE(verified_at, created_at), COALESCE(last_seen_at, created_at),
+	created_at, updated_at, next_check_at, consecutive_failures, last_error`
+
+const selectNest = `SELECT ` + nestColumns + ` FROM nests`
 
 type rowScanner interface {
 	Scan(dest ...any) error
 }
 
 func scanNest(row rowScanner) (*Nest, error) {
+	return scanNestExtras(row)
+}
+
+// scanNestExtras scans the standard nesting columns and then any extra
+// destination values the caller appended to the SELECT list.
+func scanNestExtras(row rowScanner, extra ...any) (*Nest, error) {
 	var nest Nest
 	var features, limits, software []byte
-	err := row.Scan(
+	dest := []any{
 		&nest.NestID,
 		&nest.URL,
 		&nest.Name,
@@ -352,7 +359,9 @@ func scanNest(row rowScanner) (*Nest, error) {
 		&nest.NextCheckAt,
 		&nest.ConsecutiveFailures,
 		&nest.LastError,
-	)
+	}
+	dest = append(dest, extra...)
+	err := row.Scan(dest...)
 	if err != nil {
 		return nil, err
 	}
