@@ -25,7 +25,7 @@ func newTestApp(t *testing.T, store Pinger) *fiber.App {
 }
 
 func TestHealthz(t *testing.T) {
-	app := newTestApp(t, pingerFunc(func(context.Context) error { return nil }))
+	app := newTestApp(t, pingerFunc(func(context.Context) error { return context.DeadlineExceeded }))
 
 	resp, err := app.Test(httptest.NewRequest("GET", "/healthz", nil))
 	if err != nil {
@@ -38,6 +38,32 @@ func TestHealthz(t *testing.T) {
 	}
 	if got := resp.Header.Get("X-Request-ID"); got == "" {
 		t.Error("X-Request-ID header is empty")
+	}
+
+	var body struct {
+		Status string `json:"status"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if body.Status != "ok" {
+		t.Errorf("status = %q, want ok", body.Status)
+	}
+}
+
+func TestRequestIDIsReused(t *testing.T) {
+	app := newTestApp(t, nil)
+
+	req := httptest.NewRequest("GET", "/healthz", nil)
+	req.Header.Set("X-Request-ID", "test-request-id")
+	resp, err := app.Test(req)
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if got := resp.Header.Get("X-Request-ID"); got != "test-request-id" {
+		t.Errorf("X-Request-ID = %q, want test-request-id", got)
 	}
 }
 
@@ -75,6 +101,20 @@ func TestReadyz(t *testing.T) {
 
 			if resp.StatusCode != tt.wantStatus {
 				t.Fatalf("status = %d, want %d", resp.StatusCode, tt.wantStatus)
+			}
+
+			var body struct {
+				Status string `json:"status"`
+			}
+			if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+			wantBody := "ready"
+			if tt.wantStatus != fiber.StatusOK {
+				wantBody = "unavailable"
+			}
+			if body.Status != wantBody {
+				t.Errorf("status = %q, want %q", body.Status, wantBody)
 			}
 		})
 	}
@@ -130,6 +170,14 @@ func TestWellKnown(t *testing.T) {
 	}
 	if len(doc.Features) == 0 {
 		t.Error("features must not be empty")
+	}
+	for _, feature := range []string{"registration", "health_checks", "search", "reports", "federation"} {
+		if _, ok := doc.Features[feature]; !ok {
+			t.Errorf("features missing %q", feature)
+		}
+	}
+	if got := resp.Header.Get("Cache-Control"); got != "public, max-age=300" {
+		t.Errorf("cache-control = %q", got)
 	}
 }
 
