@@ -1,0 +1,16 @@
+# Build output
+/bin/
+/flock
+
+# Local configuration and secrets
+/flock.toml
+.env
+.env.*
+
+# Test and tooling artifacts
+*.test
+coverage.out
+/golangci-lint
+
+# OS noise
+.DS_Store

@@ -1,0 +1,18 @@
+# Example flock configuration. Copy to flock.toml for local development and
+# set FLOCK_CONFIG=flock.toml. Environment variables (FLOCK_*) override TOML.
+env = "development"
+host = "0.0.0.0"
+port = 8081
+name = "Huginn Flock"
+
+# PostgreSQL 18. Keep credentials in the environment, not in a committed file.
+database_url = "postgres://flock:flock@localhost:5432/flock?sslmode=disable"
+
+db_connect_timeout = "30s"
+shutdown_timeout = "10s"
+read_timeout = "10s"
+write_timeout = "10s"
+idle_timeout = "60s"
+
+log_level = "info"
+log_format = "text"

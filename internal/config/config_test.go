@@ -1,0 +1,160 @@
+package config
+
+import (
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func writeConfig(t *testing.T, content string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "flock.toml")
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	return path
+}
+
+func TestLoadDefaults(t *testing.T) {
+	t.Setenv("FLOCK_DATABASE_URL", "postgres://flock:flock@localhost:5432/flock?sslmode=disable")
+
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	if cfg.Port != 8081 {
+		t.Errorf("port = %d, want 8081", cfg.Port)
+	}
+	if cfg.Address() != "0.0.0.0:8081" {
+		t.Errorf("address = %q", cfg.Address())
+	}
+	if cfg.ShutdownTimeout.Std() != 10*time.Second {
+		t.Errorf("shutdown timeout = %s", cfg.ShutdownTimeout.Std())
+	}
+	if cfg.LogFormat != "text" {
+		t.Errorf("log format = %q", cfg.LogFormat)
+	}
+}
+
+func TestLoadFileAndEnvOverride(t *testing.T) {
+	path := writeConfig(t, `
+env = "test"
+host = "127.0.0.1"
+port = 9000
+name = "File Flock"
+database_url = "postgres://file/flock"
+db_connect_timeout = "5s"
+shutdown_timeout = "3s"
+log_level = "debug"
+log_format = "json"
+`)
+	t.Setenv("FLOCK_PORT", "9100")
+	t.Setenv("FLOCK_NAME", "Env Flock")
+	t.Setenv("FLOCK_LOG_LEVEL", "warn")
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	if cfg.Port != 9100 {
+		t.Errorf("port = %d, want env override 9100", cfg.Port)
+	}
+	if cfg.Name != "Env Flock" {
+		t.Errorf("name = %q, want env override", cfg.Name)
+	}
+	if cfg.Env != "test" {
+		t.Errorf("env = %q, want file value", cfg.Env)
+	}
+	if cfg.DBConnectTimeout.Std() != 5*time.Second {
+		t.Errorf("db connect timeout = %s", cfg.DBConnectTimeout.Std())
+	}
+	if cfg.ShutdownTimeout.Std() != 3*time.Second {
+		t.Errorf("shutdown timeout = %s", cfg.ShutdownTimeout.Std())
+	}
+	level, err := ParseLogLevel(cfg.LogLevel)
+	if err != nil || level != slog.LevelWarn {
+		t.Errorf("log level = %v, %v", level, err)
+	}
+}
+
+func TestLoadRejectsMissingFile(t *testing.T) {
+	if _, err := Load(filepath.Join(t.TempDir(), "missing.toml")); err == nil {
+		t.Fatal("expected error for missing config file")
+	}
+}
+
+func TestLoadRejectsInvalidEnv(t *testing.T) {
+	t.Setenv("FLOCK_DATABASE_URL", "postgres://flock/flock")
+	t.Setenv("FLOCK_PORT", "not-a-number")
+
+	if _, err := Load(""); err == nil || !strings.Contains(err.Error(), "FLOCK_PORT") {
+		t.Fatalf("error = %v, want FLOCK_PORT error", err)
+	}
+}
+
+func TestLoadRejectsInvalidDuration(t *testing.T) {
+	t.Setenv("FLOCK_DATABASE_URL", "postgres://flock/flock")
+	t.Setenv("FLOCK_SHUTDOWN_TIMEOUT", "soon")
+
+	if _, err := Load(""); err == nil || !strings.Contains(err.Error(), "FLOCK_SHUTDOWN_TIMEOUT") {
+		t.Fatalf("error = %v, want FLOCK_SHUTDOWN_TIMEOUT error", err)
+	}
+}
+
+func TestValidate(t *testing.T) {
+	valid := Defaults()
+	valid.DatabaseURL = "postgres://flock/flock"
+
+	tests := []struct {
+		name   string
+		mutate func(*Config)
+		want   string
+	}{
+		{
+			name:   "missing database url",
+			mutate: func(c *Config) { c.DatabaseURL = "" },
+			want:   "database_url",
+		},
+		{
+			name:   "invalid port",
+			mutate: func(c *Config) { c.Port = 70000 },
+			want:   "port",
+		},
+		{
+			name:   "empty name",
+			mutate: func(c *Config) { c.Name = "  " },
+			want:   "name",
+		},
+		{
+			name:   "invalid log level",
+			mutate: func(c *Config) { c.LogLevel = "verbose" },
+			want:   "log_level",
+		},
+		{
+			name:   "invalid log format",
+			mutate: func(c *Config) { c.LogFormat = "xml" },
+			want:   "log_format",
+		},
+		{
+			name:   "non-positive shutdown timeout",
+			mutate: func(c *Config) { c.ShutdownTimeout = 0 },
+			want:   "shutdown_timeout",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := valid
+			tt.mutate(&cfg)
+			err := cfg.Validate()
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("error = %v, want mention of %q", err, tt.want)
+			}
+		})
+	}
+}
