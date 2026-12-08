@@ -60,3 +60,30 @@ func requestLogger(logger *slog.Logger) fiber.Handler {
 		return err
 	}
 }
+
+// observeMetrics records method, route pattern, status, latency, and in-flight
+// requests. A nil metrics collector makes the middleware a no-op.
+func (s *server) observeMetrics() fiber.Handler {
+	return func(c fiber.Ctx) error {
+		if s.metrics == nil {
+			return c.Next()
+		}
+		start := time.Now()
+		s.metrics.InFlightInc()
+		defer s.metrics.InFlightDec()
+
+		err := c.Next()
+		status := c.Response().StatusCode()
+		if err != nil {
+			status = statusCode(err)
+		}
+		route := "unmatched"
+		if c.Matched() {
+			if matched := c.Route(); matched != nil && matched.Path != "" {
+				route = matched.Path
+			}
+		}
+		s.metrics.ObserveRequest(c.Method(), route, status, time.Since(start))
+		return err
+	}
+}

@@ -69,6 +69,9 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.AllowLoopbackHTTP {
 		t.Error("allow_loopback_http must default to false")
 	}
+	if cfg.MetricsAddress != "" {
+		t.Errorf("metrics address = %q, want disabled by default", cfg.MetricsAddress)
+	}
 	if len(cfg.AdminTokens) != 0 {
 		t.Errorf("admin tokens = %d, want none by default", len(cfg.AdminTokens))
 	}
@@ -304,6 +307,16 @@ func TestValidate(t *testing.T) {
 			want:   "shutdown_timeout",
 		},
 		{
+			name:   "metrics address without host",
+			mutate: func(c *Config) { c.MetricsAddress = ":9090" },
+			want:   "metrics_address",
+		},
+		{
+			name:   "metrics address invalid port",
+			mutate: func(c *Config) { c.MetricsAddress = "127.0.0.1:70000" },
+			want:   "metrics_address",
+		},
+		{
 			name:   "invalid public url scheme",
 			mutate: func(c *Config) { c.PublicURL = "ftp://flock.example.test" },
 			want:   "public_url",
@@ -428,5 +441,18 @@ func TestValidate(t *testing.T) {
 				t.Fatalf("error = %v, want mention of %q", err, tt.want)
 			}
 		})
+	}
+}
+
+func TestMetricsAddress(t *testing.T) {
+	valid := Defaults()
+	valid.DatabaseURL = "postgres://flock/flock"
+
+	for _, address := range []string{"", "127.0.0.1:9090", "localhost:9090", "[::1]:9090", "0.0.0.0:9090"} {
+		cfg := valid
+		cfg.MetricsAddress = address
+		if err := cfg.Validate(); err != nil {
+			t.Errorf("metrics address %q: %v", address, err)
+		}
 	}
 }

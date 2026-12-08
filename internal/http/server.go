@@ -29,6 +29,7 @@ import (
 	"github.com/gofiber/fiber/v3/middleware/requestid"
 
 	"github.com/huginn/huginn-flock/internal/admin"
+	"github.com/huginn/huginn-flock/internal/metrics"
 	"github.com/huginn/huginn-flock/internal/protocol"
 	"github.com/huginn/huginn-flock/internal/ratelimit"
 	"github.com/huginn/huginn-flock/internal/registry"
@@ -96,6 +97,7 @@ type Options struct {
 	Search              Search
 	Admin               Admin
 	RateLimits          RateLimits
+	Metrics             *metrics.Metrics
 	HealthCheckInterval time.Duration
 	ReadTimeout         time.Duration
 	WriteTimeout        time.Duration
@@ -114,6 +116,7 @@ type server struct {
 	search              Search
 	admin               Admin
 	rateLimits          RateLimits
+	metrics             *metrics.Metrics
 	healthCheckInterval time.Duration
 	readyTimeout        time.Duration
 }
@@ -152,6 +155,7 @@ func New(opts Options) *fiber.App {
 		search:              opts.Search,
 		admin:               opts.Admin,
 		rateLimits:          opts.RateLimits,
+		metrics:             opts.Metrics,
 		healthCheckInterval: healthCheckInterval,
 		readyTimeout:        readyTimeout,
 	}
@@ -178,6 +182,7 @@ func New(opts Options) *fiber.App {
 			)
 		},
 	}))
+	app.Use(s.observeMetrics())
 
 	app.Get("/healthz", s.healthz)
 	app.Get("/readyz", s.readyz)

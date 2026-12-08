@@ -186,6 +186,11 @@ Requirements:
   success and failure counts, and average latency. Per-nest failures log the
   nest ID, new status, failure count, and fetch error. No tokens or request
   bodies are logged.
+- Metrics: set `FLOCK_METRICS_ADDRESS=127.0.0.1:9090` (or another private
+  interface) to serve Prometheus metrics on a separate listener. The default is
+  disabled. The endpoint exposes HTTP request counts/latency/in-flight, build
+  information, Go/process metrics, and health-check counters. Never publish the
+  metrics port through the public reverse proxy.
 - Logs: JSON in production via `FLOCK_LOG_FORMAT=json`; request logs contain
   method, path, status, duration, IP, and request ID, never tokens or bodies.
 - Shutdown: SIGTERM drains connections for up to `shutdown_timeout`.

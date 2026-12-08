@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -37,6 +38,7 @@ import (
 	"github.com/huginn/huginn-flock/internal/health"
 	flockhttp "github.com/huginn/huginn-flock/internal/http"
 	"github.com/huginn/huginn-flock/internal/logging"
+	"github.com/huginn/huginn-flock/internal/metrics"
 	"github.com/huginn/huginn-flock/internal/ratelimit"
 	"github.com/huginn/huginn-flock/internal/registry"
 	"github.com/huginn/huginn-flock/internal/search"
@@ -129,6 +131,10 @@ func serve(cfg config.Config, logger *slog.Logger) int {
 		Workers:          cfg.HealthCheckWorkers,
 	})
 	searchService := search.New(search.Options{Store: db})
+	var collector *metrics.Metrics
+	if cfg.MetricsAddress != "" {
+		collector = metrics.New(version)
+	}
 	rateLimits := flockhttp.RateLimits{
 		Search:           ratelimit.New(cfg.RateLimitSearchPerMinute, time.Minute),
 		Registration:     ratelimit.New(cfg.RateLimitRegistrationPerMin, time.Minute),
@@ -174,6 +180,9 @@ func serve(cfg config.Config, logger *slog.Logger) int {
 		defer close(healthDone)
 		healthChecker.Run(ctx)
 	}()
+	if collector != nil {
+		go updateHealthMetrics(ctx, collector, healthChecker)
+	}
 
 	app := flockhttp.New(flockhttp.Options{
 		Name:                cfg.Name,
@@ -186,6 +195,7 @@ func serve(cfg config.Config, logger *slog.Logger) int {
 		Search:              searchService,
 		Admin:               adminService,
 		RateLimits:          rateLimits,
+		Metrics:             collector,
 		HealthCheckInterval: cfg.HealthCheckInterval.Std(),
 		ReadTimeout:         cfg.ReadTimeout.Std(),
 		WriteTimeout:        cfg.WriteTimeout.Std(),
@@ -196,6 +206,32 @@ func serve(cfg config.Config, logger *slog.Logger) int {
 	if err != nil {
 		logger.Error("listen failed", "addr", cfg.Address(), "error", err)
 		return 1
+	}
+
+	if collector != nil {
+		metricsListener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.MetricsAddress)
+		if err != nil {
+			logger.Error("metrics listen failed", "addr", cfg.MetricsAddress, "error", err)
+			return 1
+		}
+		metricsServer := &http.Server{
+			Handler:           collector.Handler(),
+			ReadHeaderTimeout: 5 * time.Second,
+		}
+		go func() {
+			if err := metricsServer.Serve(metricsListener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				logger.Error("metrics server stopped with error", "error", err)
+			}
+		}()
+		go func() {
+			<-ctx.Done()
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := metricsServer.Shutdown(shutdownCtx); err != nil {
+				logger.Warn("metrics server shutdown failed", "error", err)
+			}
+		}()
+		logger.Info("metrics listening", "addr", metricsListener.Addr().String())
 	}
 
 	go func() {
@@ -224,6 +260,32 @@ func serve(cfg config.Config, logger *slog.Logger) int {
 
 	logger.Info("flock stopped")
 	return 0
+}
+
+func updateHealthMetrics(ctx context.Context, collector *metrics.Metrics, checker *health.Service) {
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
+	for {
+		snapshot := checker.Stats()
+		collector.SetHealth(metrics.HealthSnapshot{
+			Cycles:            snapshot.Cycles,
+			CycleErrors:       snapshot.CycleErrors,
+			Claimed:           snapshot.Claimed,
+			Checks:            snapshot.Checks,
+			Successes:         snapshot.Successes,
+			Failures:          snapshot.Failures,
+			MarkedUnreachable: snapshot.MarkedUnreachable,
+			RestoredListed:    snapshot.RestoredListed,
+			AverageLatencyMS:  snapshot.AverageLatencyMS,
+			MaxLatencyMS:      snapshot.MaxLatencyMS,
+			QueueDepth:        snapshot.QueueDepth,
+		})
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 func migrate(cfg config.Config, logger *slog.Logger) int {

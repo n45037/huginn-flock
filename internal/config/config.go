@@ -72,6 +72,7 @@ type Config struct {
 	ReadTimeout                 Duration     `toml:"read_timeout"`
 	WriteTimeout                Duration     `toml:"write_timeout"`
 	IdleTimeout                 Duration     `toml:"idle_timeout"`
+	MetricsAddress              string       `toml:"metrics_address"`
 	HealthCheckInterval         Duration     `toml:"health_check_interval"`
 	HealthCheckWorkers          int          `toml:"health_check_workers"`
 	HealthFailureThreshold      int          `toml:"health_failure_threshold"`
@@ -193,6 +194,7 @@ func applyEnv(cfg *Config) error {
 	setDuration("FLOCK_READ_TIMEOUT", &cfg.ReadTimeout)
 	setDuration("FLOCK_WRITE_TIMEOUT", &cfg.WriteTimeout)
 	setDuration("FLOCK_IDLE_TIMEOUT", &cfg.IdleTimeout)
+	setString("FLOCK_METRICS_ADDRESS", &cfg.MetricsAddress)
 	setDuration("FLOCK_HEALTH_CHECK_INTERVAL", &cfg.HealthCheckInterval)
 	setInt("FLOCK_HEALTH_CHECK_WORKERS", &cfg.HealthCheckWorkers)
 	setInt("FLOCK_HEALTH_FAILURE_THRESHOLD", &cfg.HealthFailureThreshold)
@@ -296,6 +298,9 @@ func (c Config) Validate() error {
 	if c.ReadTimeout < 0 || c.WriteTimeout < 0 || c.IdleTimeout < 0 {
 		errs = append(errs, errors.New("read, write, and idle timeouts must not be negative"))
 	}
+	if err := validateMetricsAddress(c.MetricsAddress); err != nil {
+		errs = append(errs, err)
+	}
 	if _, err := ParseLogLevel(c.LogLevel); err != nil {
 		errs = append(errs, err)
 	}
@@ -358,6 +363,28 @@ func validateAdminTokens(tokens []AdminToken) error {
 		errs = append(errs, errors.New("at least one admin token must have the admin capability"))
 	}
 	return errors.Join(errs...)
+}
+
+// validateMetricsAddress accepts an empty value (metrics disabled) or a
+// host:port. Metrics are operational data; bind a private interface or
+// firewall the listener. An empty host (":9090") is rejected because it is
+// ambiguous.
+func validateMetricsAddress(value string) error {
+	if value == "" {
+		return nil
+	}
+	host, port, err := net.SplitHostPort(value)
+	if err != nil {
+		return fmt.Errorf("metrics_address must be host:port: %w", err)
+	}
+	if host == "" {
+		return errors.New("metrics_address must include a host")
+	}
+	number, err := strconv.Atoi(port)
+	if err != nil || number < 1 || number > 65535 {
+		return fmt.Errorf("metrics_address port must be between 1 and 65535")
+	}
+	return nil
 }
 
 // validatePublicURL requires the canonical flock base URL used in the

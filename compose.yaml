@@ -49,6 +49,7 @@ services:
       FLOCK_HEALTH_CHECK_INTERVAL: ${FLOCK_HEALTH_CHECK_INTERVAL:-5m}
       FLOCK_HEALTH_CHECK_WORKERS: ${FLOCK_HEALTH_CHECK_WORKERS:-4}
       FLOCK_HEALTH_FAILURE_THRESHOLD: ${FLOCK_HEALTH_FAILURE_THRESHOLD:-3}
+      FLOCK_METRICS_ADDRESS: ${FLOCK_METRICS_ADDRESS:-}
       FLOCK_ALLOW_LOOPBACK_HTTP: ${FLOCK_ALLOW_LOOPBACK_HTTP:-false}
       FLOCK_ADMIN_TOKEN: ${FLOCK_ADMIN_TOKEN:-}
       FLOCK_REPORT_HASH_SALT: ${FLOCK_REPORT_HASH_SALT:-}
@@ -62,6 +63,9 @@ services:
       FLOCK_LOG_FORMAT: json
     ports:
       - "${FLOCK_PORT:-8081}:8081"
+      # Uncomment only when FLOCK_METRICS_ADDRESS=0.0.0.0:9090 in the container.
+      # Keep the published metrics port loopback/private.
+      # - "127.0.0.1:9090:9090"
     depends_on:
       postgres:
         condition: service_healthy

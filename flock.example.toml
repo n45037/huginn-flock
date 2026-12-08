@@ -27,6 +27,10 @@ health_check_interval = "5m"
 health_check_workers = 4
 health_failure_threshold = 3
 
+# Optional Prometheus metrics on a separate listener. Empty disables metrics.
+# Bind a private interface; the public API never exposes /metrics.
+metrics_address = ""
+
 # Admin moderation tokens. Plaintext stays in this file; the server hashes it
 # before storing. Generate tokens with `openssl rand -base64 48` and keep this
 # file out of git. An empty list disables the admin API.

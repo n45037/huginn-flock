@@ -34,6 +34,7 @@ client / nest
 | `internal/http` | Fiber app, routes, middleware, handlers, error envelope |
 | `internal/id` | ULID generation and validation for flock-owned IDs |
 | `internal/logging` | `log/slog` construction |
+| `internal/metrics` | Prometheus registry, request/health collectors, private handler |
 | `internal/nesturl` | Canonical nest URL validation; never rewrites input |
 | `internal/protocol` | Pinned protocol version constants |
 | `internal/registry` | Challenges, canonical bytes, signed register/update/delete |
@@ -233,6 +234,9 @@ search and from health claims.
   `FLOCK_ADMIN_TOKEN` environment override. `report_hash_salt` is required in
   production and may be generated per process in development. Per-minute and
   per-hour rate-limit values have validated defaults.
+- `FLOCK_METRICS_ADDRESS` is empty by default (metrics disabled). When set, the
+  process serves Prometheus metrics on a separate listener; the public API never
+  exposes `/metrics`. Bind it to a private interface or firewall it.
 - `/healthz` is liveness; `/readyz` pings PostgreSQL and returns 503 on failure.
 - `migrate` applies embedded SQL under a PostgreSQL advisory lock.
 

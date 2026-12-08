@@ -27,6 +27,7 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 
+	"github.com/huginn/huginn-flock/internal/metrics"
 	"github.com/huginn/huginn-flock/internal/search"
 	"github.com/huginn/huginn-flock/internal/store"
 )
@@ -348,5 +349,36 @@ func TestPublicDiscoverySurface(t *testing.T) {
 				t.Errorf("Cache-Control = %q, want %q", got, wantCache)
 			}
 		})
+	}
+}
+
+func TestRequestMetrics(t *testing.T) {
+	collector := metrics.New("test")
+	app := New(Options{
+		Name:         "Test Flock",
+		Store:        pingerFunc(func(context.Context) error { return nil }),
+		Metrics:      collector,
+		ReadyTimeout: time.Second,
+	})
+
+	for _, path := range []string{"/healthz", "/does-not-exist"} {
+		resp, err := app.Test(httptest.NewRequest("GET", path, nil))
+		if err != nil {
+			t.Fatalf("request %s: %v", path, err)
+		}
+		closeResponse(t, resp.Body)
+	}
+
+	recorder := httptest.NewRecorder()
+	collector.Handler().ServeHTTP(recorder, httptest.NewRequest("GET", "/metrics", nil))
+	body := recorder.Body.String()
+	for _, want := range []string{
+		`flock_http_requests_total{method="GET",route="/healthz",status="200"} 1`,
+		`flock_http_requests_total{method="GET",route="unmatched",status="404"} 1`,
+		`flock_http_in_flight_requests 0`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("metrics body is missing %q\n%s", want, body)
+		}
 	}
 }

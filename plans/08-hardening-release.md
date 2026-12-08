@@ -16,7 +16,7 @@ Read first: `AGENTS.md`, `docs/PLAN.md`, `docs/PROGRESS.md`,
 
 ## Tasks (5 max)
 
-- [ ] **Task 1 — Prometheus metrics and a private metrics listener.**
+- [x] **Task 1 — Prometheus metrics and a private metrics listener.**
   Add `internal/metrics` with a Prometheus registry, request
   counters/latency/in-flight gauges, build info, and health-check gauges.
   Add `FLOCK_METRICS_ADDRESS` (default empty = disabled) and serve `/metrics`
