@@ -1,6 +1,6 @@
 # PLAN.md — Huginn Flock
 
-Status: F03 health complete
+Status: F04 search complete
 Updated: 2026-12-08
 Repository: `huginn-flock`
 
@@ -87,7 +87,7 @@ HTTP request -> middleware (request ID, rate limit, admin auth)
 
 ## 5. Data model
 
-- `nests` — nest_id, canonical url, name, nullable description, nullable icon_url, spec_version, public_key, api_versions, api_base_url, gateway_versions, gateway_url, features (JSONB boolean map), limits, software, tags via `nest_tags`, status (`listed`/`unreachable`/`delisted`), verified_at, last_seen_at, created_at, updated_at, consecutive_failures, last_error.
+- `nests` — nest_id, canonical url, name, nullable description, nullable icon_url, spec_version, public_key, api_versions, api_base_url, gateway_versions, gateway_url, features (JSONB boolean map), limits, software, tags via `nest_tags`, status (`listed`/`unreachable`/`delisted`), verified_at, last_seen_at, created_at, updated_at, consecutive_failures, last_error, next_check_at, generated `search_vector`.
 - `nest_tags` — nest_id, tag.
 - `registration_challenges` — id, nest_id, action, canonical url, challenge_hash, expires_at, used_at, created_at.
 - `reports` — id, nest_id, reason, details, reporter_hash, status, created_at (F05).
@@ -132,12 +132,20 @@ Conflicts:
 
 ## 8. Search
 
-- PostgreSQL full-text search plus trigram indexes for names and descriptions.
-- Filters: `q`, `tag`, `feature`, `api_version`; public results include `listed` and `unreachable` and exclude `delisted`.
-- Cursor pagination, stable ordering, and total counts where cheap.
-- Ranking: exact name match, prefix, FTS rank, health, member count, freshness.
-- Empty states and a seed script with sample nests.
-- Tests for relevance, SQL injection, and pagination.
+- PostgreSQL full-text search (`simple` configuration, generated weighted
+  `search_vector`) plus trigram indexes for escaped substring matches on names
+  and descriptions.
+- Filters: `q`, repeatable `tag` and `feature`, and `api_version`; public
+  results include `listed` and `unreachable` and exclude `delisted` in SQL.
+- Keyset pagination with opaque, filter-bound, 24-hour cursors and stable
+  ordering; the protocol page envelope has no total count.
+- Ordering is the protocol order: name ascending, `last_seen` and `created`
+  newest first, `nest_id` ascending as the tie-breaker. `q` filters but does not
+  rank; a relevance sort would be a protocol change.
+- Empty states return `{items: [], page: {next: null, prev: null, has_more:
+  false}}`, and a development seed script provides sample listings.
+- Tests for relevance (FTS and substring), SQL injection, filters, visibility,
+  and pagination.
 
 ## 9. Federation (later)
 
@@ -178,7 +186,7 @@ Conflicts:
 | F01 Foundation | complete | `plans/01-foundation.md` |
 | F02 Registry | complete | `plans/02-registry.md` |
 | F03 Health checker | complete | `plans/03-health.md` |
-| F04 Search | not started | `plans/04-search.md` (not materialized) |
+| F04 Search | complete | `plans/04-search.md` |
 | F05 Admin and moderation | not started | `plans/05-admin-moderation.md` (not materialized) |
 | F06 Client integration | not started | `plans/06-client-integration.md` (not materialized) |
 | F07 Federation | not started | `plans/07-federation.md` (not materialized) |
@@ -220,9 +228,11 @@ ADRs in `docs/adr/`:
 - ADR-0001: PostgreSQL 18 and the pgx/migration boundary.
 - ADR-0002: Signed registration and canonical payload bytes.
 - ADR-0003: SSRF policy and the safe well-known client.
+- ADR-0004: Health scheduling, leasing, transitions, and backoff.
+- ADR-0005: Search indexing, keyset pagination, and cursor binding.
 
-Still to write with their chunks: health schedule/status, search ranking and
-indexing, federation conflict rules, and admin authentication/audit.
+Still to write with their chunks: federation conflict rules and admin
+authentication/audit.
 
 ## 16. Current state
 
@@ -235,9 +245,14 @@ indexing, federation conflict rules, and admin authentication/audit.
   claims, a configurable worker pool, SSRF-safe re-verification, three-failure
   transition to `unreachable`, one-success recovery, exponential backoff,
   in-process metrics, and a `CheckNow` seam for F05 admin relisting.
-- Git repository is initialized with local commits; no remote yet.
+- F04 search is complete: generated FTS plus trigram/filter/sort indexes,
+  parameterized filters, keyset pages with filter-bound 24-hour cursors, public
+  list and detail endpoints, empty-state handling, and a development seed
+  script.
+- Git repository is initialized with `origin` at
+  `github.com:n45037/huginn-flock`; `main` tracks `origin/main`.
 - `spec/` is the full `huginn-protocol` `1.0.0-rc.1` snapshot; `SPEC_VERSION` is
   `1.0.0-rc.1`.
-- `plans/01-foundation.md`, `plans/02-registry.md`, and `plans/03-health.md`
-  are materialized and complete.
-- Start at F04: materialize `plans/04-search.md` before coding.
+- `plans/01-foundation.md` through `plans/04-search.md` are materialized and
+  complete.
+- Start at F05: materialize `plans/05-admin-moderation.md` before coding.

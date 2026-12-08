@@ -1,6 +1,6 @@
 # F04 — Search
 
-Status: in progress
+Status: complete
 Goal: make the public directory usable. Add PostgreSQL full-text and trigram
 indexes, a parameterized search store, opaque filter-bound cursors, and the
 public `GET /api/v1/nests` list and `GET /api/v1/nests/{nest_id}` detail
@@ -51,7 +51,7 @@ this file.
   empty page envelope in tests. Write ADR-0005 for indexing, keyset cursors, and
   expiry; update architecture, security, deployment, README, and PLAN docs.
 
-- [ ] **Task 5 — Verification and hand-off.** Run `make check`, the PostgreSQL
+- [x] **Task 5 — Verification and hand-off.** Run `make check`, the PostgreSQL
   integration suite, `go test -race ./...`, and the protocol contract check;
   smoke the endpoints against PostgreSQL and the seed data; review the final
   diff; update `docs/PLAN.md`, this file, and `docs/PROGRESS.md` with a complete
