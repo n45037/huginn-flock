@@ -52,8 +52,9 @@ Updated: 2026-12-08 by OpenCode (F06 client integration)
     search service, and real SSRF-safe verifier against a disposable PostgreSQL
     schema and a fake loopback nest. It requests a challenge, signs the exact
     canonical bytes with Ed25519, registers, searches by
-    text/tag/feature/API version, fetches detail, then delists via SQL and
-    asserts both public paths return `404`/empty.
+    text/tag/feature/API version, fetches detail, checks an unknown ID and a
+    delisted record both return `404 not_found`, and confirms the delisted
+    record is absent from search.
   - `make test-integration` includes `./internal/e2e`; the README layout and
     commands mention the package.
   - `docs/architecture.md`, `docs/PLAN.md`, and `README.md` describe the client
@@ -69,7 +70,8 @@ Updated: 2026-12-08 by OpenCode (F06 client integration)
     would be a protocol/product decision.
   - CORS is deliberately not implemented. There is no browser client and no
     protocol-defined origin policy. Browser tooling needs a same-origin proxy.
-  - The e2e test covers register → search → detail and delisted visibility.
+  - The e2e test covers register → search → detail plus unknown and delisted
+    visibility.
     Update, delete, health transitions, reports, and admin flows have their own
     unit/integration coverage but are not repeated in the client e2e test.
   - No generated Go/Rust client types are vendored; codegen remains optional
@@ -172,7 +174,7 @@ Updated: 2026-12-08 by OpenCode (F06 client integration)
 - Added `internal/e2e` with a disposable PostgreSQL schema, a fake loopback nest
   serving `/.well-known/huginn`, the real SSRF-safe verifier, real registry and
   search services, and the real Fiber app. The test covers challenge → signed
-  register → filtered search → detail and delisted visibility.
+  register → filtered search → detail, unknown and delisted visibility.
 - Added `internal/http` tests for the public discovery surface, no cookies, no
   CORS headers, the spec header, and cache policy; `/healthz` and `/readyz` now
   return `Cache-Control: no-store`.

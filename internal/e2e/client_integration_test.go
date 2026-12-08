@@ -241,6 +241,17 @@ func TestClientFlowRegisterSearchFetch(t *testing.T) {
 		t.Errorf("fetched listing = %+v", fetched)
 	}
 
+	// An unknown ID must return the same 404 as a delisted one.
+	resp, body = doRequest(t, app, http.MethodGet, "/api/v1/nests/nst_01ARZ3NDEKTSV4RRFFQ69G5FAW", nil)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("unknown detail status = %d, want 404: %s", resp.StatusCode, body)
+	}
+	var unknownEnvelope errorEnvelope
+	decodeJSON(t, body, &unknownEnvelope)
+	if unknownEnvelope.Error.Code != "not_found" {
+		t.Errorf("unknown detail code = %q, want not_found", unknownEnvelope.Error.Code)
+	}
+
 	// A delisted record must disappear from both public paths without
 	// revealing whether it exists.
 	if _, err := pool.Exec(ctx,
