@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -14,6 +15,13 @@ import (
 type pingerFunc func(context.Context) error
 
 func (f pingerFunc) Ping(ctx context.Context) error { return f(ctx) }
+
+func closeResponse(t *testing.T, body io.Closer) {
+	t.Helper()
+	if err := body.Close(); err != nil {
+		t.Errorf("close response body: %v", err)
+	}
+}
 
 func newTestApp(t *testing.T, store Pinger) *fiber.App {
 	t.Helper()
@@ -31,7 +39,7 @@ func TestHealthz(t *testing.T) {
 	if err != nil {
 		t.Fatalf("request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer closeResponse(t, resp.Body)
 
 	if resp.StatusCode != fiber.StatusOK {
 		t.Fatalf("status = %d, want %d", resp.StatusCode, fiber.StatusOK)
@@ -60,7 +68,7 @@ func TestRequestIDIsReused(t *testing.T) {
 	if err != nil {
 		t.Fatalf("request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer closeResponse(t, resp.Body)
 
 	if got := resp.Header.Get("X-Request-ID"); got != "test-request-id" {
 		t.Errorf("X-Request-ID = %q, want test-request-id", got)
@@ -97,7 +105,7 @@ func TestReadyz(t *testing.T) {
 			if err != nil {
 				t.Fatalf("request: %v", err)
 			}
-			defer resp.Body.Close()
+			defer closeResponse(t, resp.Body)
 
 			if resp.StatusCode != tt.wantStatus {
 				t.Fatalf("status = %d, want %d", resp.StatusCode, tt.wantStatus)
@@ -134,7 +142,7 @@ func TestReadyzHonorsTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatalf("request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer closeResponse(t, resp.Body)
 
 	if resp.StatusCode != fiber.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want %d", resp.StatusCode, fiber.StatusServiceUnavailable)
@@ -148,7 +156,7 @@ func TestWellKnown(t *testing.T) {
 	if err != nil {
 		t.Fatalf("request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer closeResponse(t, resp.Body)
 
 	if resp.StatusCode != fiber.StatusOK {
 		t.Fatalf("status = %d, want %d", resp.StatusCode, fiber.StatusOK)
@@ -188,7 +196,7 @@ func TestNotFoundIsJSON(t *testing.T) {
 	if err != nil {
 		t.Fatalf("request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer closeResponse(t, resp.Body)
 
 	if resp.StatusCode != fiber.StatusNotFound {
 		t.Fatalf("status = %d, want %d", resp.StatusCode, fiber.StatusNotFound)

@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: flock
+          POSTGRES_PASSWORD: flock
+          POSTGRES_DB: flock_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U flock -d flock_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgres://flock:flock@localhost:5432/flock_test?sslmode=disable
+      FLOCK_DATABASE_URL: postgres://flock:flock@localhost:5432/flock_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.x"
+          cache: true
+
+      - name: Install tools
+        run: make tools
+
+      - name: Check
+        run: make check
+
+      - name: Integration tests
+        run: make test-integration

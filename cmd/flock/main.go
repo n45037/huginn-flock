@@ -45,7 +45,9 @@ func run(args []string) int {
 	}
 
 	if command == "version" {
-		fmt.Fprintln(os.Stdout, version)
+		if _, err := fmt.Fprintln(os.Stdout, version); err != nil {
+			return 1
+		}
 		return 0
 	}
 	if command != "serve" && command != "migrate" {
@@ -92,7 +94,7 @@ func serve(cfg config.Config, logger *slog.Logger) int {
 		IdleTimeout:  cfg.IdleTimeout.Std(),
 	})
 
-	ln, err := net.Listen("tcp", cfg.Address())
+	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.Address())
 	if err != nil {
 		logger.Error("listen failed", "addr", cfg.Address(), "error", err)
 		return 1

@@ -1,6 +1,6 @@
 # PLAN.md — Huginn Flock
 
-Status: pre-bootstrap, planning docs only
+Status: F01 foundation complete
 Updated: 2026-12-08
 Repository: `huginn-flock`
 
@@ -175,7 +175,7 @@ Conflicts:
 
 | Chunk | Status | File |
 |---|---|---|
-| F01 Foundation | not started | `plans/01-foundation.md` |
+| F01 Foundation | complete | `plans/01-foundation.md` |
 | F02 Registry | not started | `plans/02-registry.md` (not materialized) |
 | F03 Health checker | not started | `plans/03-health.md` (not materialized) |
 | F04 Search | not started | `plans/04-search.md` (not materialized) |
@@ -227,8 +227,8 @@ Create ADRs in `docs/adr/` for:
 
 ## 16. Current state
 
-- No code yet.
-- No git repository yet; F01 initializes it.
-- No vendored protocol snapshot yet; F01 adds `spec/` and `SPEC_VERSION` once `huginn-protocol` P01 exists.
+- F01 foundation is complete: Fiber app, PostgreSQL 18, migrations, meta endpoints, Docker, CI, and docs.
+- Git repository is initialized with local commits; no remote yet.
+- `spec/` is a placeholder and `SPEC_VERSION` is `unreleased`; the protocol snapshot lands when `huginn-protocol` P01 publishes one.
 - Only `plans/01-foundation.md` is materialized.
-- Start at F01.
+- Start at F02: materialize `plans/02-registry.md` before coding.

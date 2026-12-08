@@ -1,6 +1,6 @@
 # F01 — Foundation
 
-Status: not started
+Status: complete
 Goal: create a runnable Go/Fiber flock with PostgreSQL 18, health and well-known endpoints, Docker packaging, CI, and the repo skeleton.
 Prerequisites: none. This is the first chunk.
 Read first: `AGENTS.md`, `docs/PLAN.md`, this file.
@@ -11,7 +11,7 @@ Read first: `AGENTS.md`, `docs/PLAN.md`, this file.
 - [x] **Task 2 — PostgreSQL and migrations.** Add a pgx v5 pool, connection retry with timeout, embedded forward-only migrations, a store interface, and the initial schema for `nests`, `nest_tags`, and `registration_challenges`. Add a `migrate` command or Make target.
 - [x] **Task 3 — Meta endpoints.** Implement `/.well-known/huginn-flock.json`, `/healthz`, and `/readyz`. Readiness must fail when PostgreSQL is unreachable. Include the flock name, API version, and feature flags in the well-known document.
 - [x] **Task 4 — Packaging.** Add a multi-stage `Dockerfile`, `compose.yaml` with PostgreSQL 18 Alpine and a persistent volume, `.env.example`, and a short deployment note covering backups, migrations, and TLS.
-- [ ] **Task 5 — CI and repo skeleton.** Add a Makefile (`dev`, `test`, `lint`, `check`, `migrate`, `sync-spec`), GitHub Actions with a PostgreSQL service for tests, `README.md`, `docs/architecture.md`, `docs/security.md`, `docs/deployment.md`, `spec/` placeholder with `SPEC_VERSION`, and `git init` with the initial commit.
+- [x] **Task 5 — CI and repo skeleton.** Add a Makefile (`dev`, `test`, `lint`, `check`, `migrate`, `sync-spec`), GitHub Actions with a PostgreSQL service for tests, `README.md`, `docs/architecture.md`, `docs/security.md`, `docs/deployment.md`, `spec/` placeholder with `SPEC_VERSION`, and `git init` with the initial commit.
 
 ## Acceptance criteria
 

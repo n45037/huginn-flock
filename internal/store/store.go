@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -24,7 +25,10 @@ func Open(ctx context.Context, databaseURL string, maxConns int, connectTimeout 
 		return nil, fmt.Errorf("parse database url: %w", err)
 	}
 	if maxConns > 0 {
-		poolConfig.MaxConns = int32(maxConns)
+		if maxConns > math.MaxInt32 {
+			return nil, fmt.Errorf("max connections %d exceeds supported limit", maxConns)
+		}
+		poolConfig.MaxConns = int32(maxConns) //nolint:gosec // bounded above.
 	}
 
 	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
